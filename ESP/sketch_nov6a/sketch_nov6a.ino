@@ -65,14 +65,20 @@
 #define PIN_BTN_START_ALT   4   // Push Button Start Alternatif/Simulasi (INPUT_PULLUP)
 #define PIN_DIMMER_ZC       34  // Input Zero-Cross Detector RobotDyn AC Dimmer
 
-// Lebar pulsa Servo MG996R (rentang aman 50 Hz: 1000 us = 0 deg, 2000 us = 180 deg)
-// Menggunakan Hardware LEDC 14-bit langsung (Channel 2 / Timer 1) agar bebas bug double-attach ESP32Servo di Core 3.x.
-// Catatan daya: MG996R menarik arus hingga ~2.5 A saat stall (4.8-6.6 V), WAJIB pakai
-// catu +5V TB-1512 minimal 3 A + kapasitor 470-1000 uF + satukan GND adaptor servo ke GND ESP32.
-#define SERVO_PULSE_MIN_US   1000
-#define SERVO_PULSE_MAX_US   2000
-#define SERVO_LEDC_CHANNEL   2
-#define SERVO_LEDC_BITS      14
+// Konfigurasi Servo MG996R 360° Continuous (GPIO 23 - Sistem Timed-Step + Auto-Stop):
+// Karena MG996R varian 360° tidak memiliki sensor batas sudut internal, bukaan 0..90°
+// dikendalikan dengan durasi putar terukur (ms/derajat), lalu di-REM pada titik netral (1500 us)
+// dan dimatikan sinyal PWM-nya (duty = 0) agar servo 100% berhenti diam pada sudut target.
+// Catatan kalibrasi:
+//   - Jika gerak 90° kurang jauh, naikkan SERVO_360_MS_PER_90DEG (misal 550); jika kelebihan, turunkan (misal 350).
+//   - Jika arah buka/tutup terbalik pada mekanik, tukar nilai SERVO_360_OPEN_US dan SERVO_360_CLOSE_US.
+#define SERVO_360_STOP_US        1500  // Pulsa titik netral / rem aktif MG996R 360°
+#define SERVO_360_OPEN_US        1300  // Kecepatan halus arah BUKA (+derajat)
+#define SERVO_360_CLOSE_US       1700  // Kecepatan halus arah TUTUP (-derajat)
+#define SERVO_360_MS_PER_90DEG   450   // Durasi putar untuk menempuh 90° (450 ms = 5 ms per 1°)
+#define SERVO_360_BRAKE_MS       35    // Durasi rem netral sebelum sinyal PWM diputus (duty = 0)
+#define SERVO_LEDC_CHANNEL       2
+#define SERVO_LEDC_BITS          14
 #define BUZZER_LEDC_CHANNEL  4
 #define BUZZER_LEDC_BITS     10
 
@@ -504,15 +510,42 @@ void saveSettingsToNVS() {
 }
 
 // ============================================================================
-// 9. AKTUATOR: SERVO MG996R LEDC 14-BIT (GPIO 23), BUZZER LAGU ROCK + MUTE (GPIO 19)
+// 9. AKTUATOR: SERVO MG996R 360° TIMED-STEP + AUTO-STOP (GPIO 23), BUZZER ROCK (GPIO 19)
 // ============================================================================
+const uint8_t SV_PHASE_IDLE   = 0;
+const uint8_t SV_PHASE_MOVING = 1;
+const uint8_t SV_PHASE_BRAKE  = 2;
+
 bool          servoHwReady        = false;
-int           lastServoHwAngle    = -1;
+int           lastServoHwAngle    = 0;
+float         virtualServoAngle   = 0.0f; // Estimasi posisi sudut fisik saat ini (0..90 deg)
+float         targetServoAngle    = 0.0f; // Target sudut yang dituju (0..90 deg)
+uint8_t       servoMotionPhase    = SV_PHASE_IDLE;
+int8_t        servoMoveDir        = 0;    // +1 = arah BUKA, -1 = arah TUTUP
+unsigned long servoLastTickMs     = 0;
+unsigned long servoBrakeStartMs   = 0;
+
 bool          servoTestActive     = false;
 unsigned long servoTestStartMs    = 0;
-unsigned long lastTurnSweepStepMs = 0;
-int           turnSweepAngle      = 0;
-int           turnSweepDir        = 1;
+uint8_t       servoTestLastStage  = 255;
+
+unsigned long turnCyclePhaseMs    = 0;
+bool          turnCycleHolding    = false;
+int           turnCycleGoalAngle  = 90;
+
+void writeServoPulseUs(uint16_t pulseUs) {
+  if (!servoHwReady) return;
+  uint32_t duty = 0;
+  if (pulseUs > 0) {
+    uint32_t maxDuty = (1UL << SERVO_LEDC_BITS) - 1UL; // 16383
+    duty = (uint32_t)(((uint64_t)pulseUs * maxDuty + 10000ULL) / 20000ULL);
+  }
+#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
+  ledcWrite(PIN_SERVO_MG996R, duty);
+#else
+  ledcWrite(SERVO_LEDC_CHANNEL, duty);
+#endif
+}
 
 bool initServoHardware() {
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
@@ -523,26 +556,48 @@ bool initServoHardware() {
   ledcAttachPin(PIN_SERVO_MG996R, SERVO_LEDC_CHANNEL);
   servoHwReady = (f > 0.0);
 #endif
-  Serial.printf("[SERVO] Hardware LEDC 14-bit (50Hz, Ch %d) pada GPIO %d -> %s\n",
+  writeServoPulseUs(0); // Pastikan langsung STOP total (0V, H-bridge servo mati)
+  Serial.printf("[SERVO-360] Hardware LEDC 14-bit (50Hz, Ch %d) pada GPIO %d -> %s (Timed-Step Auto-Stop)\n",
                 SERVO_LEDC_CHANNEL, PIN_SERVO_MG996R, servoHwReady ? "OK" : "GAGAL");
   return servoHwReady;
 }
 
-void writeServoRawAngle(int angleDeg) {
+void stopServoImmediate(bool withActiveBrake) {
+  servoMoveDir = 0;
+  if (withActiveBrake && servoMotionPhase == SV_PHASE_MOVING) {
+    servoMotionPhase  = SV_PHASE_BRAKE;
+    servoBrakeStartMs = millis();
+    writeServoPulseUs(SERVO_360_STOP_US);
+  } else {
+    servoMotionPhase = SV_PHASE_IDLE;
+    writeServoPulseUs(0);
+  }
+}
+
+void commandServoTargetAngle(int angleDeg) {
   if (!servoHwReady) {
     initServoHardware();
   }
-  int clamped = constrain(angleDeg, 0, 180);
-  int pulseUs = map(clamped, 0, 180, SERVO_PULSE_MIN_US, SERVO_PULSE_MAX_US);
-  uint32_t maxDuty = (1UL << SERVO_LEDC_BITS) - 1UL; // 16383
-  uint32_t duty    = (uint32_t)(((uint64_t)pulseUs * maxDuty + 10000ULL) / 20000ULL);
+  int clamped = constrain(angleDeg, VENT_ANGLE_MIN, VENT_ANGLE_MAX);
+  targetServoAngle = (float)clamped;
+  float diff = targetServoAngle - virtualServoAngle;
 
-#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
-  ledcWrite(PIN_SERVO_MG996R, duty);
-#else
-  ledcWrite(SERVO_LEDC_CHANNEL, duty);
-#endif
-  lastServoHwAngle = clamped;
+  if (fabsf(diff) < 0.8f) {
+    virtualServoAngle = targetServoAngle;
+    lastServoHwAngle  = clamped;
+    stopServoImmediate(servoMotionPhase == SV_PHASE_MOVING);
+    return;
+  }
+
+  int8_t newDir       = (diff > 0.0f) ? 1 : -1;
+  unsigned long estMs = (unsigned long)((fabsf(diff) * (float)SERVO_360_MS_PER_90DEG) / 90.0f);
+  servoMoveDir        = newDir;
+  servoMotionPhase    = SV_PHASE_MOVING;
+  servoLastTickMs     = millis();
+  writeServoPulseUs(newDir > 0 ? SERVO_360_OPEN_US : SERVO_360_CLOSE_US);
+
+  Serial.printf("[SERVO-360] Gerak %s: %.0f -> %d deg (selisih %+.0f deg, durasi ~%lu ms)\n",
+                (newDir > 0) ? "BUKA" : "TUTUP", virtualServoAngle, clamped, diff, estMs);
 }
 
 void applyLampOutput(int intensityPercent) {
@@ -572,32 +627,34 @@ void applyVentilationOutput(int angleDeg) {
   state.ventAngle = clamped;
   // Jangan timpa gerakan fisik servo bila sedang siklus balik telur atau tes servo
   if (!state.motorRunning && !servoTestActive) {
-    writeServoRawAngle(clamped);
+    commandServoTargetAngle(clamped);
   }
-  if (changed) Serial.printf("[SERVO] Ventilasi -> %d deg (mode=%s)\n", clamped, state.ventMode.c_str());
+  if (changed) Serial.printf("[SERVO-360] Target Ventilasi -> %d deg (mode=%s)\n", clamped, state.ventMode.c_str());
 }
 
 void startServoHardwareTest() {
-  servoTestActive  = true;
-  servoTestStartMs = millis();
-  writeServoRawAngle(0);
-  Serial.println("[SERVO] Tes gerak MG996R dimulai (0 -> 45 -> 90 -> 0 -> kembali)");
+  stopServoImmediate(false);
+  servoTestActive    = true;
+  servoTestStartMs   = millis();
+  servoTestLastStage = 255;
+  Serial.println("[SERVO-360] Tes gerak dimulai (+90 deg -> tahan berhenti -> kembali -90 deg)");
 }
 
 void startTurningCycle() {
   state.motorRunning     = true;
   state.turningStatus    = "turning";
   state.motorTurnStartMs = millis();
-  lastTurnSweepStepMs    = millis();
-  turnSweepAngle         = constrain(state.ventAngle, 0, 90);
-  turnSweepDir           = (turnSweepAngle < 45) ? 1 : -1;
-  Serial.printf("[TURNING] Siklus balik telur + gerak servo MG996R aktif selama %d detik\n",
+  turnCycleHolding       = false;
+  turnCycleGoalAngle     = (virtualServoAngle < 45.0f) ? 90 : 0;
+  commandServoTargetAngle(turnCycleGoalAngle);
+  Serial.printf("[TURNING] Siklus balik telur + ayun berwaktu MG996R 360 aktif selama %d detik\n",
                 state.motorDurationSeconds);
 }
 
 void stopTurningCycle(bool completedNormally) {
   state.motorRunning = false;
-  writeServoRawAngle(state.ventAngle); // Kembalikan ke sudut bukaan ventilasi aktif
+  turnCycleHolding   = false;
+  commandServoTargetAngle(state.ventAngle); // Kembalikan ke sudut ventilasi aktif lalu STOP total
   if (completedNormally) {
     state.lastTurnedEpoch = getCurrentEpoch();
     if (state.incubationStatus == "running" && state.stage == "turning") {
@@ -617,39 +674,94 @@ void stopTurningCycle(bool completedNormally) {
 void updateServoMotions() {
   unsigned long nowMs = millis();
 
-  // 1. Mode Tes Gerak Servo dari Menu OLED (durasi 3.2 detik: 0 -> 45 -> 90 -> 0 -> ventAngle)
+  // 1. Mode Tes Gerak Servo dari Menu OLED (+90 deg -> berhenti 0.5s -> balik -90 deg -> STOP)
   if (servoTestActive) {
-    unsigned long el = nowMs - servoTestStartMs;
-    if (el < 800UL) {
-      if (lastServoHwAngle != 0) writeServoRawAngle(0);
-    } else if (el < 1600UL) {
-      if (lastServoHwAngle != 45) writeServoRawAngle(45);
-    } else if (el < 2400UL) {
-      if (lastServoHwAngle != 90) writeServoRawAngle(90);
-    } else if (el < 3200UL) {
-      if (lastServoHwAngle != 0) writeServoRawAngle(0);
+    unsigned long el       = nowMs - servoTestStartMs;
+    unsigned long tMove    = (unsigned long)SERVO_360_MS_PER_90DEG;
+    unsigned long tBrake1  = tMove + (unsigned long)SERVO_360_BRAKE_MS;
+    unsigned long tHold    = tBrake1 + 500UL;
+    unsigned long tReturn  = tHold + tMove;
+    unsigned long tBrake2  = tReturn + (unsigned long)SERVO_360_BRAKE_MS;
+
+    if (el < tMove) {
+      if (servoTestLastStage != 0) {
+        servoTestLastStage = 0;
+        writeServoPulseUs(SERVO_360_OPEN_US);
+      }
+      lastServoHwAngle = (int)map((long)el, 0L, (long)tMove, 0L, 90L);
+    } else if (el < tBrake1) {
+      if (servoTestLastStage != 1) {
+        servoTestLastStage = 1;
+        writeServoPulseUs(SERVO_360_STOP_US);
+      }
+      lastServoHwAngle = 90;
+    } else if (el < tHold) {
+      if (servoTestLastStage != 2) {
+        servoTestLastStage = 2;
+        writeServoPulseUs(0);
+      }
+      lastServoHwAngle = 90;
+    } else if (el < tReturn) {
+      if (servoTestLastStage != 3) {
+        servoTestLastStage = 3;
+        writeServoPulseUs(SERVO_360_CLOSE_US);
+      }
+      lastServoHwAngle = (int)map((long)(el - tHold), 0L, (long)tMove, 90L, 0L);
+    } else if (el < tBrake2) {
+      if (servoTestLastStage != 4) {
+        servoTestLastStage = 4;
+        writeServoPulseUs(SERVO_360_STOP_US);
+      }
+      lastServoHwAngle = 0;
     } else {
-      servoTestActive = false;
-      writeServoRawAngle(state.ventAngle);
-      Serial.println("[SERVO] Tes gerak MG996R selesai.");
+      servoTestActive    = false;
+      servoTestLastStage = 255;
+      writeServoPulseUs(0);
+      lastServoHwAngle   = (int)(virtualServoAngle + 0.5f);
+      Serial.println("[SERVO-360] Tes gerak selesai, servo STOP.");
     }
     return;
   }
 
-  // 2. Gerak Ayun Halus Servo MG996R Saat Siklus Pembalikan Telur ("Balik sekarang" / Jadwal)
-  if (state.motorRunning) {
-    unsigned long stepIntervalMs = (unsigned long)map(constrain(state.motorSpeedPercent, 10, 70), 10, 70, 55, 18);
-    if (nowMs - lastTurnSweepStepMs >= stepIntervalMs) {
-      lastTurnSweepStepMs = nowMs;
-      turnSweepAngle += turnSweepDir * 3;
-      if (turnSweepAngle >= 90) {
-        turnSweepAngle = 90;
-        turnSweepDir   = -1;
-      } else if (turnSweepAngle <= 0) {
-        turnSweepAngle = 0;
-        turnSweepDir   = 1;
+  // 2. Integrator Sudut Berwaktu (Timed-Step) + Auto-Brake + Auto-Off (duty = 0)
+  if (servoMotionPhase == SV_PHASE_MOVING) {
+    unsigned long dt = nowMs - servoLastTickMs;
+    if (dt > 0) {
+      servoLastTickMs = nowMs;
+      float degPerMs  = 90.0f / (float)SERVO_360_MS_PER_90DEG;
+      virtualServoAngle += (float)dt * degPerMs * (float)servoMoveDir;
+
+      bool reached = (servoMoveDir > 0)
+        ? (virtualServoAngle >= targetServoAngle)
+        : (virtualServoAngle <= targetServoAngle);
+
+      if (reached) {
+        virtualServoAngle = targetServoAngle;
+        lastServoHwAngle  = (int)(virtualServoAngle + 0.5f);
+        stopServoImmediate(true);
+        Serial.printf("[SERVO-360] Posisi %.0f deg tercapai -> REM & STOP.\n", virtualServoAngle);
+      } else {
+        float dispAng    = constrain(virtualServoAngle, (float)VENT_ANGLE_MIN, (float)VENT_ANGLE_MAX);
+        lastServoHwAngle = (int)(dispAng + 0.5f);
       }
-      writeServoRawAngle(turnSweepAngle);
+    }
+  } else if (servoMotionPhase == SV_PHASE_BRAKE) {
+    if (nowMs - servoBrakeStartMs >= (unsigned long)SERVO_360_BRAKE_MS) {
+      servoMotionPhase = SV_PHASE_IDLE;
+      writeServoPulseUs(0); // Putus sinyal PWM sepenuhnya agar 100% diam tanpa dengung/geser
+    }
+  }
+
+  // 3. Siklus Bolak-Balik Terukur Saat Pembalikan Telur ("Balik sekarang" / Jadwal)
+  if (state.motorRunning && servoMotionPhase == SV_PHASE_IDLE) {
+    unsigned long pauseMs = (unsigned long)map(constrain(state.motorSpeedPercent, 10, 70), 10, 70, 900, 350);
+    if (!turnCycleHolding) {
+      turnCycleHolding = true;
+      turnCyclePhaseMs = nowMs;
+    } else if (nowMs - turnCyclePhaseMs >= pauseMs) {
+      turnCycleHolding   = false;
+      turnCycleGoalAngle = (turnCycleGoalAngle == 90) ? 0 : 90;
+      commandServoTargetAngle(turnCycleGoalAngle);
     }
   }
 }
@@ -3184,14 +3296,20 @@ void setup() {
   // Terapkan tingkat kecerahan OLED tersimpan
   applyOledContrastSettings();
 
-  // 3. Inisialisasi Servo MG996R (GPIO 23) via Hardware LEDC 14-bit langsung (bebas bug Core 3.x)
+  // 3. Inisialisasi Servo MG996R 360° (GPIO 23) via Hardware LEDC 14-bit (Timed-Step + Auto-Stop)
   initServoHardware();
-  int savedVentAngle = state.ventAngle;
-  writeServoRawAngle(0);   delay(350);
-  writeServoRawAngle(45);  delay(350);
-  writeServoRawAngle(90);  delay(350);
-  state.ventAngle = -1; // paksa log & tulis ulang posisi awal
-  applyVentilationOutput(savedVentAngle);
+  int savedVentAngle = constrain(state.ventAngle, VENT_ANGLE_MIN, VENT_ANGLE_MAX);
+  // Cek gerak singkat simetris (+40 deg lalu -40 deg kembali ke posisi awal & STOP total)
+  writeServoPulseUs(SERVO_360_OPEN_US);  delay(200);
+  writeServoPulseUs(SERVO_360_STOP_US);  delay(SERVO_360_BRAKE_MS);
+  writeServoPulseUs(0);                  delay(150);
+  writeServoPulseUs(SERVO_360_CLOSE_US); delay(200);
+  writeServoPulseUs(SERVO_360_STOP_US);  delay(SERVO_360_BRAKE_MS);
+  writeServoPulseUs(0);
+  virtualServoAngle = (float)savedVentAngle;
+  targetServoAngle  = (float)savedVentAngle;
+  lastServoHwAngle  = savedVentAngle;
+  state.ventAngle   = savedVentAngle;
 
   // 4. Inisialisasi RobotDyn AC Dimmer (Z-C = GPIO 34, DIM = GPIO 25)
   initRobotDynDimmer();
@@ -3216,12 +3334,13 @@ void setup() {
     unsigned long lastBootAnim = millis();
     while (WiFi.status() != WL_CONNECTED && (millis() - startWifi < BOOT_WIFI_TIMEOUT_MS)) {
       pollPhysicalSwitches();
+      updateServoMotions();
       updateBuzzerAlarm();
-      if (millis() - lastBootAnim >= OLED_ANIM_INTERVAL_MS) {
+      if ((servoMotionPhase == SV_PHASE_IDLE) && (millis() - lastBootAnim >= OLED_ANIM_INTERVAL_MS)) {
         lastBootAnim = millis();
         updateOledDisplay();
       }
-      delay(50);
+      delay(5);
     }
 
     if (WiFi.status() == WL_CONNECTED) {
@@ -3275,12 +3394,12 @@ void loop() {
   // 3. Terapkan respons perintah/setting dari Backend bila Core 0 sudah selesai mengirim
   applyPendingNetworkResult();
 
-  // 4. Refresh tampilan OLED (60 ms saat tombol ditekan/menu/konfirmasi, 250 ms animasi Wi-Fi, 1s normal)
+  // 4. Refresh tampilan OLED (tunda sesaat bila servo 360 sedang menghitung milidetik putar agar berhenti presisi)
   bool fastUiActive = (localUiMode != LOCAL_UI_HOME) || (stableBtnState == LOW) || servoTestActive;
   unsigned long oledInterval = fastUiActive
     ? 60UL
     : ((wifiUiPhase != WIFI_UI_NORMAL) ? OLED_ANIM_INTERVAL_MS : OLED_UPDATE_INTERVAL_MS);
-  if (nowMs - lastOledMillis >= oledInterval) {
+  if ((servoMotionPhase == SV_PHASE_IDLE) && (nowMs - lastOledMillis >= oledInterval)) {
     lastOledMillis = nowMs;
     updateOledDisplay();
   }
