@@ -54,6 +54,11 @@ func (h *CommandsHandler) CreateCommand(c fiber.Ctx) error {
 		})
 	}
 
+	if req.Target == "incubation" && req.Action == "start" && req.StartDay == nil {
+		defaultDay := 1
+		req.StartDay = &defaultDay
+	}
+
 	payloadBytes, _ := json.Marshal(req)
 	res, err := h.db.Exec(
 		`INSERT INTO commands (device_id, user_id, target, action, payload_json, status, created_at, updated_at)
@@ -93,7 +98,26 @@ func validateCommand(snap models.TelemetryResponse, req models.CommandRequest) (
 			if snap.Incubation.Status == "running" {
 				return fiber.StatusConflict, "", "", "Siklus inkubasi sudah sedang berjalan."
 			}
-			return 0, "start", "Siklus inkubasi 21 hari dimulai", ""
+			startDay := 1
+			if req.StartDay != nil {
+				if *req.StartDay < 1 || *req.StartDay > 21 {
+					return fiber.StatusBadRequest, "", "", "Hari mulai inkubasi wajib di antara 1 sampai 21."
+				}
+				startDay = *req.StartDay
+			}
+			if startDay == 1 {
+				return 0, "start", "Siklus inkubasi 21 hari dimulai (Hari ke-1)", ""
+			}
+			return 0, "start", fmt.Sprintf("Siklus inkubasi 21 hari dimulai dari Hari ke-%d", startDay), ""
+		}
+		if req.Action == "set_day" {
+			if snap.Incubation.Status != "running" {
+				return fiber.StatusConflict, "", "", "Penyesuaian hari ditolak karena siklus inkubasi belum berjalan."
+			}
+			if req.StartDay == nil || *req.StartDay < 1 || *req.StartDay > 21 {
+				return fiber.StatusBadRequest, "", "", "Hari inkubasi wajib diisi di antara 1 sampai 21."
+			}
+			return 0, "set_day", fmt.Sprintf("Hari siklus inkubasi disesuaikan ke Hari ke-%d", *req.StartDay), ""
 		}
 		if req.Action == "stop" {
 			if snap.Incubation.Status == "idle" {
@@ -101,7 +125,7 @@ func validateCommand(snap models.TelemetryResponse, req models.CommandRequest) (
 			}
 			return 0, "stop", "Siklus inkubasi dihentikan", ""
 		}
-		return fiber.StatusBadRequest, "", "", "Aksi inkubasi tidak dikenali (gunakan 'start' atau 'stop')."
+		return fiber.StatusBadRequest, "", "", "Aksi inkubasi tidak dikenali (gunakan 'start', 'set_day', atau 'stop')."
 
 	case "lamp":
 		if req.Mode == "auto" {
@@ -117,7 +141,7 @@ func validateCommand(snap models.TelemetryResponse, req models.CommandRequest) (
 
 	case "ventilation":
 		if req.Mode == "auto" {
-			return 0, "auto", "Ventilasi diubah ke mode otomatis (Fuzzy)", ""
+			return 0, "auto", "Ventilasi diubah ke mode otomatis (4 Mode)", ""
 		}
 		if req.Mode == "manual" {
 			if req.Angle == nil || *req.Angle < 0 || *req.Angle > 90 {

@@ -16,6 +16,7 @@
   let lampuNilai = $state(50);
   let ventMode = $state('auto');
   let ventNilai = $state(30);
+  let hariKontrol = $state(1);
   let draftSiap = false;
 
   let sibuk = $state({});
@@ -29,6 +30,7 @@
       draftSiap = true; // isi draft sekali dari kondisi alat saat ini
       lampuMode = d.lamp.mode; lampuNilai = Math.min(d.lamp.intensity, 80);
       ventMode = d.ventilation.mode; ventNilai = d.ventilation.angle;
+      if (d.incubation?.current_day >= 1) hariKontrol = d.incubation.current_day;
     }
   });
 
@@ -151,10 +153,10 @@
         </div>
 
         {#if ventMode === 'manual'}
-          <label class="mt-3.5 block text-sm font-medium" for="vent-nilai">Bukaan: <strong class="text-ember2">{ventNilai}°</strong> (0° tutup, {ventMaks}° buka penuh)</label>
+          <label class="mt-3.5 block text-sm font-medium" for="vent-nilai">Bukaan Servo SG90: <strong class="text-ember2">{ventNilai}°</strong> (0° tutup, {ventMaks}° buka penuh)</label>
           <input id="vent-nilai" type="range" min="0" max={ventMaks} bind:value={ventNilai} class="mt-1 w-full" />
         {:else}
-          <p class="mt-3 text-sm text-mute">Bukaan diatur otomatis dalam 4 mode bertahap: Tutup (0°), Oksigen Minimal (15°), Sirkulasi / Lockdown (40°), dan Buang Panas (90°).</p>
+          <p class="mt-3 text-sm text-mute">Servo SG90 (GPIO 23) diatur otomatis dalam 4 mode bertahap: Tutup (0°), Oksigen Minimal (15°), Sirkulasi / Lockdown (40°), dan Buang Panas (90°).</p>
         {/if}
 
         <button type="button" onclick={terapkanVentilasi} disabled={terkunci || sibuk.ventilation}
@@ -174,7 +176,7 @@
     <section class="kartu p-4">
       <h2 class="text-lg font-semibold">Pembalikan telur</h2>
       <div class="mt-1.5 flex items-center justify-between gap-2">
-        <p class="text-sm text-mute">Semua telur dibalik bersamaan dengan gerak servo MG996R.</p>
+        <p class="text-sm text-mute">Semua telur dibalik bersamaan menggunakan motor Stepper 28BYJ-48 + driver ULN2003.</p>
         <StatusBadge tone={sp.tone} icon={sp.icon} label={sp.label} />
       </div>
       <button type="button" disabled={!!alasanBalik || sibuk.turning}
@@ -248,4 +250,40 @@
       {/if}
     </section>
   </div>
+
+  <!-- PENYESUAIAN HARI SIKLUS INKUBASI -->
+  <section class="kartu mt-6 p-4 md:max-w-xl">
+    <h2 class="text-lg font-semibold">Hari siklus inkubasi (1–21)</h2>
+    <p class="mt-1 text-sm text-mute">
+      {#if inc.status === 'running'}
+        Siklus sedang berjalan di <strong>Hari ke-{inc.current_day ?? 1}/21</strong> ({inc.stage === 'lockdown' ? 'Fase Lockdown' : 'Fase Setter'}). Anda dapat menyesuaikan hari berjalan bila telur dimasukkan pada hari berbeda.
+      {:else}
+        Siklus saat ini belum berjalan ({inc.status === 'finished' ? 'Selesai' : 'Siaga'}). Pilih hari mulai sebelum menyalakan siklus inkubasi.
+      {/if}
+    </p>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <select bind:value={hariKontrol} disabled={terkunci || sibuk.incubation} class="input sm:w-56">
+        {#each Array.from({ length: 21 }, (_, i) => i + 1) as d}
+          <option value={d}>Hari ke-{d} {d >= 19 ? '(Lockdown)' : '(Setter)'}</option>
+        {/each}
+      </select>
+      {#if inc.status === 'running'}
+        <button type="button" disabled={terkunci || sibuk.incubation}
+          onclick={() => kirim('incubation', { target: 'incubation', action: 'set_day', start_day: Number(hariKontrol) })}
+          class="tombol">
+          {sibuk.incubation ? 'Mengirim…' : `Sesuaikan ke Hari ke-${hariKontrol}`}
+        </button>
+      {:else}
+        <button type="button" disabled={terkunci || sibuk.incubation}
+          onclick={() => kirim('incubation', { target: 'incubation', action: 'start', start_day: Number(hariKontrol) })}
+          class="tombol">
+          {sibuk.incubation ? 'Mengirim…' : `Mulai dari Hari ke-${hariKontrol}`}
+        </button>
+      {/if}
+    </div>
+    {#if hasil.incubation}
+      {#if hasil.incubation.ok}<div class="mt-2"><StatusPerintah id={hasil.incubation.id} /></div>
+      {:else}<p role="alert" class="mt-2 text-sm text-bad"><Ikon nama="bahaya" /> {hasil.incubation.teks}</p>{/if}
+    {/if}
+  </section>
 {/if}

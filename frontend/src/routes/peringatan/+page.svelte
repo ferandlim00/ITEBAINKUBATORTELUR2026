@@ -9,13 +9,17 @@
     low_temperature: 'Suhu terlalu rendah',
     sensor_error: 'Sensor SHT30/SHT31 gagal baca',
     humidity_warning: 'Kelembapan di luar batas',
-    motor_fault: 'Motor gangguan',
-    communication: 'Komunikasi terputus'
+    hardware_fault: 'Komponen hardware gagal terhubung',
+    motor_fault: 'Motor pembalik gangguan',
+    command_failed: 'Perintah kontrol gagal dijalankan',
+    communication: 'Komunikasi terputus',
+    general: 'Informasi siklus & pemulihan'
   };
   const tingkat = {
     high: { label: 'Tinggi', icon: '⚠', tone: 'bad' },
     medium: { label: 'Sedang', icon: '!', tone: 'warn' },
-    low: { label: 'Rendah', icon: 'i', tone: 'mute' }
+    low: { label: 'Rendah', icon: 'i', tone: 'mute' },
+    info: { label: 'Info', icon: 'i', tone: 'ok' }
   };
 
   let daftar = $state(null);

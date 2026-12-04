@@ -27,6 +27,9 @@ type Config struct {
 	EncryptionKey []byte
 	DeviceID      string
 	DeviceAPIKey  string
+	MQTTBrokerURL string
+	MQTTUsername  string
+	MQTTPassword  string
 
 	OperatorUsername string
 	OperatorPassword string
@@ -67,6 +70,9 @@ func Load() (*Config, error) {
 		EncryptionKey: encKey,
 		DeviceID:      getEnv("DEVICE_ID", "inkubator-01"),
 		DeviceAPIKey:  getEnv("DEVICE_API_KEY", "secret-device-token-esp32"),
+		MQTTBrokerURL: getEnv("MQTT_BROKER_URL", ""),
+		MQTTUsername:  getEnv("MQTT_USERNAME", "backend"),
+		MQTTPassword:  getEnv("MQTT_PASSWORD", ""),
 
 		OperatorUsername: getEnv("OPERATOR_USERNAME", "operator1"),
 		OperatorPassword: getEnv("OPERATOR_PASSWORD", "operator12345"),

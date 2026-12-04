@@ -9,9 +9,9 @@
 </script>
 
 {#if s === 'executed'}
-  <p role="status" class="text-sm text-good"><Ikon nama="ok" /> Dijalankan oleh alat.</p>
+  <p role="status" class="text-sm text-good"><Ikon nama="ok" /> Perintah berhasil dijalankan oleh alat.</p>
 {:else if s === 'failed'}
-  <p role="alert" class="text-sm text-bad"><Ikon nama="bahaya" /> Alat gagal menjalankan perintah. Coba lagi atau periksa alat.</p>
+  <p role="alert" class="text-sm text-bad"><Ikon nama="bahaya" /> Perintah kontrol gagal dijalankan (ditolak alat atau tidak dikonfirmasi > 60 detik).</p>
 {:else}
-  <p role="status" class="text-sm text-ink2"><Ikon nama="pasir" /> Terkirim ke alat, menunggu konfirmasi…</p>
+  <p role="status" class="text-sm text-ink2"><Ikon nama="pasir" /> Terkirim ke alat, menunggu konfirmasi (maks. 60 detik)…</p>
 {/if}

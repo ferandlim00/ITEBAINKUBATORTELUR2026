@@ -170,9 +170,20 @@ export async function sendCommand(command) {
     }
     if (command.target === 'incubation') {
       const sekarang = Date.now();
-      mockOverride.incubation = command.action === 'start'
-        ? { status: 'running', stage: 'turning', current_day: 1, total_days: 21, started_at: new Date(sekarang).toISOString(), finish_at: new Date(sekarang + 21 * 86400000).toISOString() }
-        : { status: 'idle', stage: null, current_day: null, total_days: null, started_at: null, finish_at: null };
+      const hariAwal = Math.min(Math.max(Number(command.start_day) || 1, 1), 21);
+      const mulaiMs = sekarang - (hariAwal - 1) * 86400000;
+      if (command.action === 'start' || command.action === 'set_day') {
+        mockOverride.incubation = {
+          status: 'running',
+          stage: hariAwal >= 19 ? 'lockdown' : 'turning',
+          current_day: hariAwal,
+          total_days: 21,
+          started_at: new Date(mulaiMs).toISOString(),
+          finish_at: new Date(mulaiMs + 21 * 86400000).toISOString()
+        };
+      } else {
+        mockOverride.incubation = { status: 'idle', stage: null, current_day: null, total_days: null, started_at: null, finish_at: null };
+      }
     }
     const id = Date.now();
     mockLast = { id, target: command.target, action: command.action ?? command.mode, status: 'dispatched', updated_at: new Date().toISOString() };
@@ -243,6 +254,8 @@ const mockNotificationSettings = {
   humidity_warning: true,
   communication: true,
   motor_fault: true,
+  hardware_fault: true,
+  command_failed: true,
   general: true
 };
 
@@ -260,12 +273,56 @@ export async function testFcmNotification(type = 'general') {
   if (USE_MOCK) {
     await tunggu(300);
     if (!mockNotificationSettings.fcm_configured) throw new Error('Mode mock: file kredensial Firebase (FCM) belum dikonfigurasi di server.');
-    return { status: 'ok', message: 'Simulasi: push notification uji berhasil dikirim ke Firebase Cloud Messaging.' };
+    return { status: 'ok', message: `Simulasi (${type}): push notification uji berhasil dikirim ke Firebase Cloud Messaging.` };
   }
   return request('/settings/notifications/test-fcm', {
     method: 'POST',
     body: JSON.stringify({ type })
   });
+}
+
+export async function downloadDatabaseBackup(format = 'sql') {
+  const fmt = format === 'json' ? 'json' : 'sql';
+  if (USE_MOCK) {
+    await tunggu(300);
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const content = fmt === 'json'
+      ? JSON.stringify({ generated_at: new Date().toISOString(), mode: 'mock', tables: {} }, null, 2)
+      : `-- SMART HATCHERY MOCK BACKUP (${new Date().toISOString()})\nSET NAMES utf8mb4;\n`;
+    const blob = new Blob([content], { type: fmt === 'json' ? 'application/json' : 'application/sql' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `smart_hatchery_backup_mock_${ts}.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { filename: a.download };
+  }
+
+  const res = await fetch(`${BASE}/settings/backup?format=${encodeURIComponent(fmt)}`, {
+    method: 'GET',
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized?.();
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? `Gagal mengunduh backup (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get('Content-Disposition') ?? '';
+  const match = disp.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] ?? `smart_hatchery_backup.${fmt}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return { filename };
 }
 
 // ---------- Riwayat data sensor untuk grafik ----------

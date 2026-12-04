@@ -10,6 +10,8 @@ func TestNotificationSettingsIsTypeEnabled(t *testing.T) {
 		HumidityWarning: false,
 		Communication:   true,
 		MotorFault:      false,
+		HardwareFault:   true,
+		CommandFailed:   false,
 		General:         true,
 	}
 
@@ -23,6 +25,8 @@ func TestNotificationSettingsIsTypeEnabled(t *testing.T) {
 		{"humidity_warning", false},
 		{"communication", true},
 		{"motor_fault", false},
+		{"hardware_fault", true},
+		{"command_failed", false},
 		{"general", true},
 		{"unknown_type", true},
 	}

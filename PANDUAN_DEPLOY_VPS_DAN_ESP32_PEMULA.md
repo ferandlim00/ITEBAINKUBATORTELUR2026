@@ -2,6 +2,8 @@
 
 Panduan ini ditulis langkah demi langkah tanpa istilah rumit. Ikuti urut dari **Tahap 1** sampai **Tahap 3**.
 
+> **Catatan koneksi firmware:** Bagian lama di bawah menjelaskan firmware REST `sketch_nov6a`. Firmware modular saat ini memakai MQTT privat tanpa TLS: ESP32 dan Mosquitto harus berada pada jaringan yang saling menjangkau. Untuk konfigurasi MQTT, gunakan langkah pada [README utama](./README.md#cara-menjalankan-proyek-quick-start) dan [panduan compile modular](./ESP/smart_hatchery_modular/CARA_COMPILE_CEPAT.md). Jangan gunakan petunjuk IP publik/Funnel di bawah untuk firmware modular.
+
 ---
 
 ## Gambaran Cara Kerja (Pahami dalam 30 Detik)

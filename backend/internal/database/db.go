@@ -196,6 +196,8 @@ func runMigrations(db *sql.DB) error {
 			humidity_warning TINYINT(1) NOT NULL DEFAULT 1,
 			communication TINYINT(1) NOT NULL DEFAULT 1,
 			motor_fault TINYINT(1) NOT NULL DEFAULT 1,
+			hardware_fault TINYINT(1) NOT NULL DEFAULT 1,
+			command_failed TINYINT(1) NOT NULL DEFAULT 1,
 			general TINYINT(1) NOT NULL DEFAULT 1,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 		) ENGINE=InnoDB`,
@@ -243,6 +245,25 @@ func runMigrations(db *sql.DB) error {
 	).Scan(&hasBzStyle)
 	if hasBzStyle == 0 {
 		_, _ = db.Exec(`ALTER TABLE device_state ADD COLUMN buzzer_style VARCHAR(24) NOT NULL DEFAULT 'rock_beat' AFTER buzzer_muted`)
+	}
+
+	// Migrasi otomatis kolom hardware_fault & command_failed pada tabel notification_settings
+	var hasHwFaultCol int
+	_ = db.QueryRow(
+		`SELECT COUNT(*) FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notification_settings' AND COLUMN_NAME = 'hardware_fault'`,
+	).Scan(&hasHwFaultCol)
+	if hasHwFaultCol == 0 {
+		_, _ = db.Exec(`ALTER TABLE notification_settings ADD COLUMN hardware_fault TINYINT(1) NOT NULL DEFAULT 1 AFTER motor_fault`)
+	}
+
+	var hasCmdFailedCol int
+	_ = db.QueryRow(
+		`SELECT COUNT(*) FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notification_settings' AND COLUMN_NAME = 'command_failed'`,
+	).Scan(&hasCmdFailedCol)
+	if hasCmdFailedCol == 0 {
+		_, _ = db.Exec(`ALTER TABLE notification_settings ADD COLUMN command_failed TINYINT(1) NOT NULL DEFAULT 1 AFTER hardware_fault`)
 	}
 
 	return nil

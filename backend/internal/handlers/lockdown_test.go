@@ -187,3 +187,37 @@ func TestNormalizeIncubationStage(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateCommandIncubationStartDayAndSetDay(t *testing.T) {
+	idleSnap := models.TelemetryResponse{
+		Incubation: models.IncubationInfo{Status: "idle"},
+	}
+	runningSnap := models.TelemetryResponse{
+		Incubation: models.IncubationInfo{Status: "running", CurrentDay: intPtr(3), Stage: strPtr("turning")},
+	}
+
+	// Default start without start_day
+	if status, act, _, errMsg := validateCommand(idleSnap, models.CommandRequest{Target: "incubation", Action: "start"}); status != 0 || act != "start" || errMsg != "" {
+		t.Fatalf("expected default start allowed, got status=%d act=%q err=%q", status, act, errMsg)
+	}
+
+	// Start with custom day 7
+	if status, act, _, errMsg := validateCommand(idleSnap, models.CommandRequest{Target: "incubation", Action: "start", StartDay: intPtr(7)}); status != 0 || act != "start" || errMsg != "" {
+		t.Fatalf("expected start day 7 allowed, got status=%d act=%q err=%q", status, act, errMsg)
+	}
+
+	// Start with out-of-range day 22
+	if status, _, _, _ := validateCommand(idleSnap, models.CommandRequest{Target: "incubation", Action: "start", StartDay: intPtr(22)}); status != fiber.StatusBadRequest {
+		t.Fatalf("expected 400 for start_day=22, got %d", status)
+	}
+
+	// set_day rejected when idle
+	if status, _, _, _ := validateCommand(idleSnap, models.CommandRequest{Target: "incubation", Action: "set_day", StartDay: intPtr(5)}); status != fiber.StatusConflict {
+		t.Fatalf("expected 409 for set_day while idle, got %d", status)
+	}
+
+	// set_day allowed when running
+	if status, act, _, errMsg := validateCommand(runningSnap, models.CommandRequest{Target: "incubation", Action: "set_day", StartDay: intPtr(19)}); status != 0 || act != "set_day" || errMsg != "" {
+		t.Fatalf("expected set_day=19 allowed while running, got status=%d act=%q err=%q", status, act, errMsg)
+	}
+}

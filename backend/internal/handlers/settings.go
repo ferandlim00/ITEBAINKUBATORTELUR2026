@@ -274,12 +274,14 @@ func loadNotificationSettings(db *sql.DB, cfg *config.Config, fcm *services.FCMN
 		HumidityWarning: true,
 		Communication:   true,
 		MotorFault:      true,
+		HardwareFault:   true,
+		CommandFailed:   true,
 		General:         true,
 	}
 
 	err := db.QueryRow(
 		`SELECT fcm_enabled, over_temperature, low_temperature, sensor_error,
-		        humidity_warning, communication, motor_fault, general
+		        humidity_warning, communication, motor_fault, hardware_fault, command_failed, general
 		 FROM notification_settings WHERE device_id = ? LIMIT 1`,
 		cfg.DeviceID,
 	).Scan(
@@ -290,6 +292,8 @@ func loadNotificationSettings(db *sql.DB, cfg *config.Config, fcm *services.FCMN
 		&res.HumidityWarning,
 		&res.Communication,
 		&res.MotorFault,
+		&res.HardwareFault,
+		&res.CommandFailed,
 		&res.General,
 	)
 	if err == sql.ErrNoRows {
@@ -315,6 +319,8 @@ func (h *SettingsHandler) UpdateNotificationSettings(c fiber.Ctx) error {
 		HumidityWarning *bool `json:"humidity_warning"`
 		Communication   *bool `json:"communication"`
 		MotorFault      *bool `json:"motor_fault"`
+		HardwareFault   *bool `json:"hardware_fault"`
+		CommandFailed   *bool `json:"command_failed"`
 		General         *bool `json:"general"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -325,14 +331,15 @@ func (h *SettingsHandler) UpdateNotificationSettings(c fiber.Ctx) error {
 
 	if body.FCMEnabled == nil && body.OverTemperature == nil && body.LowTemperature == nil &&
 		body.SensorError == nil && body.HumidityWarning == nil && body.Communication == nil &&
-		body.MotorFault == nil && body.General == nil {
+		body.MotorFault == nil && body.HardwareFault == nil && body.CommandFailed == nil &&
+		body.General == nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"message": "Minimal satu saklar notifikasi harus disertakan.",
 		})
 	}
 
 	current := loadNotificationSettings(h.db, h.cfg, h.fcm)
-	changed := make([]string, 0, 8)
+	changed := make([]string, 0, 10)
 	apply := func(name string, ptr *bool, target *bool) {
 		if ptr != nil && *ptr != *target {
 			*target = *ptr
@@ -351,13 +358,15 @@ func (h *SettingsHandler) UpdateNotificationSettings(c fiber.Ctx) error {
 	apply("humidity_warning", body.HumidityWarning, &current.HumidityWarning)
 	apply("communication", body.Communication, &current.Communication)
 	apply("motor_fault", body.MotorFault, &current.MotorFault)
+	apply("hardware_fault", body.HardwareFault, &current.HardwareFault)
+	apply("command_failed", body.CommandFailed, &current.CommandFailed)
 	apply("general", body.General, &current.General)
 
 	if _, err := h.db.Exec(
 		`INSERT INTO notification_settings (
 			device_id, fcm_enabled, over_temperature, low_temperature, sensor_error,
-			humidity_warning, communication, motor_fault, general, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+			humidity_warning, communication, motor_fault, hardware_fault, command_failed, general, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
 		ON DUPLICATE KEY UPDATE
 			fcm_enabled = VALUES(fcm_enabled),
 			over_temperature = VALUES(over_temperature),
@@ -366,11 +375,13 @@ func (h *SettingsHandler) UpdateNotificationSettings(c fiber.Ctx) error {
 			humidity_warning = VALUES(humidity_warning),
 			communication = VALUES(communication),
 			motor_fault = VALUES(motor_fault),
+			hardware_fault = VALUES(hardware_fault),
+			command_failed = VALUES(command_failed),
 			general = VALUES(general),
 			updated_at = UTC_TIMESTAMP()`,
 		h.cfg.DeviceID,
 		current.FCMEnabled, current.OverTemperature, current.LowTemperature, current.SensorError,
-		current.HumidityWarning, current.Communication, current.MotorFault, current.General,
+		current.HumidityWarning, current.Communication, current.MotorFault, current.HardwareFault, current.CommandFailed, current.General,
 	); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"message": "Gagal menyimpan pengaturan notifikasi.",

@@ -221,10 +221,7 @@ func (h *TelemetryHandler) IngestDeviceTelemetry(c fiber.Ctx) error {
 		}
 
 		if p.LastCommand.Status == "executed" || p.LastCommand.Status == "failed" {
-			_, _ = h.db.Exec(
-				"UPDATE commands SET status = ?, updated_at = UTC_TIMESTAMP() WHERE id = ? AND device_id = ? AND status = 'dispatched'",
-				p.LastCommand.Status, p.LastCommand.ID, deviceID,
-			)
+			handleDeviceCommandOutcome(h.db, h.cfg, h.fcm, deviceID, p.LastCommand)
 		}
 	}
 
@@ -337,9 +334,13 @@ func (h *TelemetryHandler) IngestDeviceTelemetry(c fiber.Ctx) error {
 		if p.Incubation.Stage != nil {
 			currStage = strings.TrimSpace(*p.Incubation.Stage)
 		}
+		dayNum := 1
+		if p.Incubation.CurrentDay != nil && *p.Incubation.CurrentDay > 0 {
+			dayNum = *p.Incubation.CurrentDay
+		}
 		if prevIncStatus.String != "" && prevIncStatus.String != "running" && currStatus == "running" {
 			h.fcm.SendWithCooldown("general:"+deviceID+":cycle_start", "general", "info",
-				fmt.Sprintf("Siklus inkubasi 21 hari resmi dimulai (Hari ke-1, target suhu %.1f°C). Telur akan dibalik otomatis sesuai jadwal.", p.TargetTemperature),
+				fmt.Sprintf("Siklus inkubasi 21 hari resmi dimulai (Hari ke-%d, target suhu %.1f°C). Telur akan dibalik otomatis sesuai jadwal.", dayNum, p.TargetTemperature),
 				1*time.Minute)
 		} else if currStatus == "running" && prevIncStage.String != "lockdown" && currStage == "lockdown" {
 			h.fcm.SendWithCooldown("general:"+deviceID+":cycle_lockdown", "general", "info",
@@ -352,12 +353,8 @@ func (h *TelemetryHandler) IngestDeviceTelemetry(c fiber.Ctx) error {
 		}
 	}
 
-	// Fetch oldest pending dispatched command (created within last 60s)
-	_, _ = h.db.Exec(
-		`UPDATE commands SET status = 'failed', updated_at = UTC_TIMESTAMP()
-		 WHERE device_id = ? AND status = 'dispatched' AND created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND)`,
-		deviceID,
-	)
+	// Expire any pending dispatched commands older than 60s (logs alert + audit + FCM)
+	expireTimedOutCommands(h.db, h.cfg, h.fcm)
 
 	var pendingCmd *models.DeviceCommandEnvelope
 	var cmdID int64
@@ -434,13 +431,21 @@ func (h *TelemetryHandler) reconcileAlerts(deviceID string, p models.DeviceTelem
 
 	hasSensorErr := false
 	sensorMsg := "Sensor SHT30/SHT31 gagal membaca data 3 kali berturut-turut. Periksa koneksi kabel I2C (GPIO 21/22) dan daya modul sensor."
+	hasHwFault := false
+	hwFaultMsg := "Komponen hardware penting tidak terhubung / gagal merespons. Periksa sambungan RTC DS3231, layar OLED, dan Servo SG90."
 	for _, a := range p.ActiveAlerts {
-		if a.Type == "sensor_error" {
+		switch a.Type {
+		case "sensor_error":
 			hasSensorErr = true
 			if strings.TrimSpace(a.Message) != "" {
 				sensorMsg = a.Message
 			}
-		} else if a.Type == "communication" {
+		case "hardware_fault":
+			hasHwFault = true
+			if strings.TrimSpace(a.Message) != "" {
+				hwFaultMsg = a.Message
+			}
+		case "communication":
 			h.ensureActiveAlert(deviceID, "communication", defaultIfEmpty(a.Severity, "medium"), a.Message, notifCfg)
 		}
 	}
@@ -450,6 +455,13 @@ func (h *TelemetryHandler) reconcileAlerts(deviceID string, p models.DeviceTelem
 	} else {
 		h.resolveAlertTypeAndNotify(deviceID, "sensor_error",
 			"Pembacaan sensor suhu & kelembapan SHT30/SHT31 kembali normal.", notifCfg)
+	}
+
+	if hasHwFault {
+		h.ensureActiveAlert(deviceID, "hardware_fault", "high", hwFaultMsg, notifCfg)
+	} else {
+		h.resolveAlertTypeAndNotify(deviceID, "hardware_fault",
+			"Seluruh komponen hardware (RTC DS3231, OLED, dan Servo SG90) kembali terhubung dan merespons normal.", notifCfg)
 	}
 
 	// Evaluate temperature thresholds with hysteresis (36.5 - 38.5 °C)
@@ -681,6 +693,8 @@ func GetDeviceSnapshot(db *sql.DB, cfg *config.Config) (models.TelemetryResponse
 
 // CheckStaleDevice inspects device_state periodically and opens a communication alert after sustained offline duration.
 func CheckStaleDevice(db *sql.DB, cfg *config.Config, fcm *services.FCMNotifier) {
+	expireTimedOutCommands(db, cfg, fcm)
+
 	var lastTelemetry sql.NullTime
 	err := db.QueryRow("SELECT last_telemetry_at FROM device_state WHERE device_id = ? LIMIT 1", cfg.DeviceID).Scan(&lastTelemetry)
 	if err != nil || !lastTelemetry.Valid {

@@ -147,6 +147,7 @@ type CommandRequest struct {
 	Mode      string `json:"mode,omitempty"`
 	Intensity *int   `json:"intensity,omitempty"`
 	Angle     *int   `json:"angle,omitempty"`
+	StartDay  *int   `json:"start_day,omitempty"`
 }
 
 // DeviceCommandEnvelope is returned to ESP32 inside telemetry ACK.
@@ -157,6 +158,7 @@ type DeviceCommandEnvelope struct {
 	Mode      string `json:"mode,omitempty"`
 	Intensity *int   `json:"intensity,omitempty"`
 	Angle     *int   `json:"angle,omitempty"`
+	StartDay  *int   `json:"start_day,omitempty"`
 }
 
 // MotorSettings models motor parameters in /api/settings/device and PUT /api/settings/motor.
@@ -176,6 +178,8 @@ type NotificationSettings struct {
 	HumidityWarning bool `json:"humidity_warning"`
 	Communication   bool `json:"communication"`
 	MotorFault      bool `json:"motor_fault"`
+	HardwareFault   bool `json:"hardware_fault"`
+	CommandFailed   bool `json:"command_failed"`
 	General         bool `json:"general"`
 }
 
@@ -194,6 +198,10 @@ func (n NotificationSettings) IsTypeEnabled(alertType string) bool {
 		return n.Communication
 	case "motor_fault":
 		return n.MotorFault
+	case "hardware_fault":
+		return n.HardwareFault
+	case "command_failed":
+		return n.CommandFailed
 	case "general":
 		return n.General
 	default:

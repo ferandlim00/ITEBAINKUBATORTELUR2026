@@ -42,6 +42,7 @@ func main() {
 	commandsHandler := handlers.NewCommandsHandler(db, cfg)
 	settingsHandler := handlers.NewSettingsHandler(db, cfg, fcm)
 	alertsAuditHandler := handlers.NewAlertsAuditHandler(db, cfg)
+	backupHandler := handlers.NewBackupHandler(db, cfg)
 
 	app := fiber.New(fiber.Config{
 		AppName:     "Smart Hatchery API v2.1",
@@ -113,6 +114,7 @@ func main() {
 	protected.Put("/settings/wifi", settingsHandler.UpdateWifiSettings)
 	protected.Put("/settings/notifications", settingsHandler.UpdateNotificationSettings)
 	protected.Post("/settings/notifications/test-fcm", settingsHandler.TestFCMNotification)
+	protected.Get("/settings/backup", backupHandler.DownloadBackup)
 
 	// Sajikan build statis Frontend SvelteKit (SPA) jika folder public/index.html tersedia (mode Railway / Single Container)
 	registerSPAFallback(app, cfg.StaticDir)
@@ -120,6 +122,9 @@ func main() {
 	// Background watcher tiap 5 detik untuk mendeteksi perangkat offline > stale_seconds (15 detik)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if err := services.StartMQTTBridge(ctx, cfg); err != nil {
+		log.Fatalf("Gagal menginisialisasi MQTT: %v", err)
+	}
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
