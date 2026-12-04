@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private static final String PREFS_NAME = "smart_hatchery_prefs";
     private static final String KEY_SERVER_URL = "server_url";
     private static final String DEFAULT_URL = "https://app.itebaincubatortelur.cc.cd";
-    private static final String CHANNEL_ID = "smart_hatchery_alerts";
+    private static final String CHANNEL_ID = "smart_hatchery_alerts_v2";
     private static final int REQ_POST_NOTIFICATIONS = 1001;
 
     private WebView webView;

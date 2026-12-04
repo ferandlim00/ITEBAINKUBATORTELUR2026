@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
 
     private boolean pollingActive = false;
     private Set<Long> seenActiveAlerts = null;
+    private Long lastSeenFailedCommandId = null;
 
     private final Runnable telemetryRunnable = new Runnable() {
         @Override
@@ -455,6 +456,7 @@ public class MainActivity extends Activity {
         if (pollingActive) return;
         pollingActive = true;
         seenActiveAlerts = null;
+        lastSeenFailedCommandId = null;
         mainHandler.post(telemetryRunnable);
         mainHandler.post(alertsRunnable);
     }
@@ -472,6 +474,25 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     telemetry = d;
                     lastTelemetryError = "";
+                    if (d != null) {
+                        JSONObject lc = d.optJSONObject("last_command");
+                        if (lastSeenFailedCommandId == null) {
+                            if (lc != null && "failed".equals(lc.optString("status"))) {
+                                lastSeenFailedCommandId = lc.optLong("id", 0L);
+                            } else {
+                                lastSeenFailedCommandId = 0L;
+                            }
+                        } else if (lc != null && "failed".equals(lc.optString("status"))) {
+                            long cid = lc.optLong("id", 0L);
+                            if (cid > 0 && cid != lastSeenFailedCommandId) {
+                                lastSeenFailedCommandId = cid;
+                                String failMsg = "Perintah #" + cid + " (" + lc.optString("target", "alat") + " -> " + lc.optString("action", "-") + ") gagal dijalankan / timeout.";
+                                Toast.makeText(this, "❌ " + failMsg, Toast.LENGTH_LONG).show();
+                                HatcheryMessagingService.showPushNotification(
+                                        this, "❌ Perintah Kontrol Gagal", failMsg, "cmd-fail-" + cid);
+                            }
+                        }
+                    }
                     if (!kontrolInitialized && d != null) {
                         JSONObject lamp = d.optJSONObject("lamp");
                         JSONObject vent = d.optJSONObject("ventilation");
@@ -544,10 +565,23 @@ public class MainActivity extends Activity {
                 long id = a.optLong("id");
                 if (!seenActiveAlerts.contains(id)) {
                     seenActiveAlerts.add(id);
+                    String type = a.optString("type", "");
+                    String msg = a.optString("message", "");
+                    if ("command_failed".equals(type) && lastSeenFailedCommandId != null && lastSeenFailedCommandId > 0
+                            && msg.contains("#" + lastSeenFailedCommandId)) {
+                        continue; // sudah dinotifikasikan oleh deteksi last_command
+                    }
                     String sev = a.optString("severity", "medium");
-                    String title = "high".equals(sev) ? "🚨 Peringatan Darurat Inkubator" : "⚠ Peringatan Inkubator";
+                    String title;
+                    if ("hardware_fault".equals(type)) {
+                        title = "🔧 Komponen Hardware Terputus";
+                    } else if ("command_failed".equals(type)) {
+                        title = "❌ Perintah Kontrol Gagal";
+                    } else {
+                        title = "high".equals(sev) ? "🚨 Peringatan Darurat Inkubator" : "⚠ Peringatan Inkubator";
+                    }
                     HatcheryMessagingService.showPushNotification(
-                            this, title, a.optString("message", ""), "alert-" + id);
+                            this, title, msg, "alert-" + id);
                 }
             }
         }
@@ -1022,7 +1056,11 @@ public class MainActivity extends Activity {
                 {"general", "Info Umum (Tes Standar)"},
                 {"over_temperature", "Simulasi Darurat: Suhu Tinggi (> 38,5°C)"},
                 {"low_temperature", "Simulasi Peringatan: Suhu Rendah (< 36,5°C)"},
+                {"humidity_warning", "Simulasi Peringatan: Kelembapan Di Luar Batas"},
+                {"sensor_error", "Simulasi Gangguan Sensor SHT30/SHT31"},
+                {"hardware_fault", "Simulasi Darurat: Komponen Hardware Terputus"},
                 {"motor_fault", "Simulasi Darurat: Motor Pembalik Gangguan"},
+                {"command_failed", "Simulasi Darurat: Perintah Kontrol Gagal / Timeout"},
                 {"communication", "Simulasi Darurat: ESP32 Terputus / Offline"}
         };
 

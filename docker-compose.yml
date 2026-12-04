@@ -1,4 +1,34 @@
 services:
+  # Broker MQTT privat untuk telemetri perangkat dan balasan perintah.
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: smart-hatchery-mqtt
+    environment:
+      DEVICE_ID: ${DEVICE_ID:-inkubator-01}
+      DEVICE_API_KEY: ${DEVICE_API_KEY:-secret-device-token-esp32}
+      MQTT_USERNAME: backend
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ -z "$$DEVICE_API_KEY" ] || [ -z "$$MQTT_PASSWORD" ]; then
+          echo "DEVICE_API_KEY dan MQTT_PASSWORD wajib diisi untuk Mosquitto." >&2
+          exit 1
+        fi
+        mosquitto_passwd -b -c /mosquitto/data/passwordfile "$$DEVICE_ID" "$$DEVICE_API_KEY"
+        mosquitto_passwd -b /mosquitto/data/passwordfile backend "$$MQTT_PASSWORD"
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+      - "${MQTT_PORT_BIND:-127.0.0.1:1883:1883}"
+    volumes:
+      - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mqtt/aclfile:/mosquitto/config/aclfile:ro
+      - mqtt_data:/mosquitto/data
+    networks:
+      - smart-hatchery-net
+    restart: unless-stopped
+
   # Database MySQL 8.4 (hanya di-bind ke localhost host demi keamanan VPS)
   mysql:
     image: mysql:8.4
@@ -30,6 +60,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      mqtt:
+        condition: service_started
     environment:
       APP_PORT: 3000
       APP_ENV: ${APP_ENV:-production}
@@ -44,6 +76,9 @@ services:
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       DEVICE_ID: ${DEVICE_ID:-inkubator-01}
       DEVICE_API_KEY: ${DEVICE_API_KEY:-secret-device-token-esp32}
+      MQTT_BROKER_URL: tcp://mqtt:1883
+      MQTT_USERNAME: backend
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       OPERATOR_USERNAME: ${OPERATOR_USERNAME:-operator1}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator12345}
       FIREBASE_CREDENTIALS_FILE: /app/firebase-service-account.json
@@ -84,6 +119,7 @@ services:
 
 volumes:
   mysql_data:
+  mqtt_data:
 
 networks:
   smart-hatchery-net:

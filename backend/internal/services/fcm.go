@@ -211,7 +211,7 @@ func (f *FCMNotifier) SendTopicAlert(alertType, severity, message string) error 
 			"android": map[string]any{
 				"priority": "HIGH",
 				"notification": map[string]any{
-					"channel_id":              "smart_hatchery_alerts",
+					"channel_id":              "smart_hatchery_alerts_v2",
 					"sound":                   "default",
 					"default_vibrate_timings": true,
 				},
@@ -256,11 +256,23 @@ func (f *FCMNotifier) SendTest(username, simType string) error {
 		return f.SendTopicAlert("over_temperature", "high",
 			fmt.Sprintf("[UJI SIMULASI oleh %s] Suhu inkubator terdeteksi 39.2°C (melewati batas aman 38.5°C)!", who))
 	case "low_temperature":
-		return f.SendTopicAlert("low_temperature", "medium",
+		return f.SendTopicAlert("low_temperature", "low",
 			fmt.Sprintf("[UJI SIMULASI oleh %s] Suhu inkubator turun ke 35.8°C (di bawah batas 36.5°C).", who))
+	case "humidity_warning":
+		return f.SendTopicAlert("humidity_warning", "medium",
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Kelembapan inkubator 41%% (di bawah batas minimal Fase Setter 45%%).", who))
+	case "sensor_error":
+		return f.SendTopicAlert("sensor_error", "medium",
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Sensor SHT30/SHT31 (0x44) gagal membaca data 3 kali berturut-turut.", who))
+	case "hardware_fault":
+		return f.SendTopicAlert("hardware_fault", "high",
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Komponen hardware tidak terhubung: RTC DS3231 (0x68), Servo SG90 PWM (GPIO 23).", who))
 	case "motor_fault":
 		return f.SendTopicAlert("motor_fault", "high",
-			fmt.Sprintf("[UJI SIMULASI oleh %s] Motor pembalik aktif tetapi sensor encoder tidak mendeteksi putaran!", who))
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Motor pembalik aktif tetapi sensor posisi tidak mendeteksi putaran!", who))
+	case "command_failed":
+		return f.SendTopicAlert("command_failed", "high",
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Perintah kontrol gagal dijalankan / tidak dikonfirmasi ESP32 lewat batas waktu 60 detik.", who))
 	case "communication":
 		return f.SendTopicAlert("communication", "high",
 			fmt.Sprintf("[UJI SIMULASI oleh %s] Perangkat ESP32 tidak mengirim telemetri lebih dari 45 detik.", who))
@@ -313,6 +325,8 @@ func formatAlertHeaderAndLabel(alertType, severity, message string) (string, str
 		"humidity_warning": "Kelembapan Di Luar Rentang Aman",
 		"communication":    "Gangguan Komunikasi ESP32 / Wi-Fi",
 		"motor_fault":      "Gangguan Sistem Pembalik Telur",
+		"hardware_fault":   "Komponen Hardware Gagal Terhubung",
+		"command_failed":   "Perintah Kontrol Gagal Dijalankan",
 		"general":          "Informasi Umum & Siklus Inkubasi",
 	}
 	label := labels[alertType]
@@ -341,6 +355,10 @@ func formatAlertHeaderAndLabel(alertType, severity, message string) (string, str
 		return "📡 KONEKSI PERANGKAT TERPUTUS", label
 	case "motor_fault":
 		return "⚙️ GANGGUAN PEMBALIK TELUR", label
+	case "hardware_fault":
+		return "🔧 KOMPONEN HARDWARE TERPUTUS", label
+	case "command_failed":
+		return "❌ PERINTAH KONTROL GAGAL", label
 	}
 
 	switch severity {

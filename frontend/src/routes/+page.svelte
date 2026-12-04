@@ -37,7 +37,12 @@
 
   // Peringatan aktif berasal dari backend (GET /alerts)
   let peringatan = $derived(live.alerts.filter((a) => a.status === 'active').map((a) => a.message));
-  let aktuatorBermasalah = $derived(!!data && turning.status === 'fault');
+  let aktuatorBermasalah = $derived(
+    !!data && (
+      turning.status === 'fault' ||
+      live.alerts.some((a) => a.status === 'active' && (a.type === 'hardware_fault' || a.type === 'motor_fault'))
+    )
+  );
 
   // Grafik suhu 6 jam terakhir, diperbarui tiap menit
   async function muatRiwayat() {
@@ -58,10 +63,12 @@
     refresh();
   }
 
-  async function kirimInkubasi(action) {
+  async function kirimInkubasi(action, startDay) {
     kirimSibuk = true; kirimHasil = null;
     try {
-      const r = await sendCommand({ target: 'incubation', action });
+      const payload = { target: 'incubation', action };
+      if (startDay != null) payload.start_day = Number(startDay);
+      const r = await sendCommand(payload);
       kirimHasil = { ok: true, id: r.id };
       await refresh();
     } catch (e) {

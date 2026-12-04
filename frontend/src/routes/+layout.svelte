@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { auth, initAuth, keluar } from '$lib/auth.svelte.js';
-  import { live, startLive, stopLive } from '$lib/live.svelte.js';
+  import { live, startLive, stopLive, tutupToast } from '$lib/live.svelte.js';
   import { trans } from '$lib/transisi.svelte.js';
 
   let { children } = $props();
@@ -205,6 +205,26 @@
         {/each}
       </ul>
     </nav>
+
+    <!-- TOAST REAL-TIME MELAYANG (muncul otomatis walau izin Browser Notification belum aktif) -->
+    {#if live.toasts.length > 0}
+      <div aria-live="polite" class="pointer-events-none fixed inset-x-3 top-16 z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:top-4 sm:w-96">
+        {#each live.toasts as t (t.id)}
+          <div class="pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-xl backdrop-blur-md transition-all
+            {t.tone === 'bad' ? 'border-bad/70 bg-night/95 text-ink' : t.tone === 'warn' ? 'border-warn/70 bg-night/95 text-ink' : t.tone === 'ok' ? 'border-good/70 bg-night/95 text-ink' : 'border-line bg-panel/95 text-ink'}">
+            <span class="mt-0.5 flex-none {t.tone === 'bad' ? 'text-bad' : t.tone === 'warn' ? 'text-warn' : t.tone === 'ok' ? 'text-good' : 'text-ember2'}">
+              <Ikon nama={t.tone === 'bad' || t.tone === 'warn' ? 'bahaya' : t.tone === 'ok' ? 'ok' : 'bel'} ukuran="1.25rem" />
+            </span>
+            <a href={t.href || '/peringatan'} onclick={() => tutupToast(t.id)} class="min-w-0 flex-1 text-inherit no-underline">
+              <p class="text-sm font-semibold leading-snug">{t.judul}</p>
+              <p class="mt-0.5 text-xs leading-relaxed text-ink2">{t.isi}</p>
+            </a>
+            <button type="button" onclick={() => tutupToast(t.id)} aria-label="Tutup notifikasi"
+              class="rounded-lg px-2 py-0.5 text-base font-bold leading-none text-mute hover:bg-white/10 hover:text-ink">×</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
   {/if}
 
   <!-- Tabir transisi masuk: kartu login oranye membesar ke seluruh layar, lalu bergeser keluar ke kiri -->

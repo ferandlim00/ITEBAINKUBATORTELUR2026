@@ -19,7 +19,7 @@ import java.util.Map;
 
 public class HatcheryMessagingService extends FirebaseMessagingService {
 
-    public static final String CHANNEL_ID = "smart_hatchery_alerts";
+    public static final String CHANNEL_ID = "smart_hatchery_alerts_v2";
     public static final String TOPIC_ALERTS = "incubator_alerts";
 
     @Override

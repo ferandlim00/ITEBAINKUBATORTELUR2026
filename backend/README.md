@@ -1,6 +1,6 @@
 # Smart Hatchery Monitoring — Backend Go Fiber
 
-Backend REST API berbasis **Go Fiber v3** + **MySQL** untuk memantau dan mengendalikan inkubator telur IoT berbasis ESP32 DOIT DevKit V1, selaras penuh dengan:
+Backend **Go Fiber v3** + **MySQL** menyediakan REST API untuk aplikasi operator dan MQTT bridge untuk firmware ESP32 DOIT DevKit V1, selaras penuh dengan:
 - `PRD_Inkubator_Telur_IoT_Revisi_v2.docx` (v2.0)
 - `Kontrak_API_Smart_Hatchery_v2_Final.docx` (v2.1)
 - Frontend SvelteKit (`frontend/src/lib/api.js`, termasuk `/api/telemetry/history`)
@@ -20,10 +20,21 @@ Backend REST API berbasis **Go Fiber v3** + **MySQL** untuk memantau dan mengend
    - Lampu manual dikunci `0–80%`, ventilasi `0–90°`, target suhu `36.5–38.5°C`, motor `interval_minutes` `30–480`.
    - `turn_now` ditolak jika inkubasi `idle`, memasuki fase `lockdown` (Hari 19–21), motor sedang berputar, atau motor mengalami gangguan.
 3. **Sinkronisasi ESP32 & Grafik Historis**
-   - Menerima telemetri tiap 5 detik di `POST /api/device/telemetry` (`X-Device-Key`).
+   - Menerima telemetri ESP32 melalui MQTT dan meneruskannya ke handler `POST /api/device/telemetry` (`X-Device-Key`).
+   - Menerbitkan balasan berisi antrean perintah dan pengaturan ke topik balasan device.
    - Mengembalikan antrean `pending_command` (`dispatched` $\rightarrow$ `executed`/`failed`) dan `settings` terbaru ke ESP32.
    - Menyediakan endpoint `GET /api/telemetry/history` dengan *downsampling/bucketing* otomatis sesuai parameter `max_points`.
    - Memantau status kedaluwarsa (`stale_seconds: 15`) di background dan memicu notifikasi **Telegram Bot** opsional untuk peringatan berlevel `high`.
+
+### Konfigurasi MQTT
+
+Di Docker Compose, Mosquitto hanya dibind ke `127.0.0.1:1883` secara default. Untuk penggunaan LAN privat, set `MQTT_PORT_BIND` pada `.env` ke IP privat server, misalnya `192.168.1.10:1883:1883`, lalu batasi firewall agar hanya jaringan ESP32 yang dapat mengakses port 1883. Jangan publikasikan port tanpa TLS ke internet.
+
+- `DEVICE_ID` dan `DEVICE_API_KEY`: harus sama dengan identitas dan API key di firmware. API key juga menjadi password MQTT client ESP32.
+- `MQTT_PASSWORD`: password acak khusus koneksi bridge backend ke broker; isi di root `.env` yang dipakai Docker Compose.
+- `MQTT_USERNAME` backend tetap `backend`; ACL Mosquitto membatasi client perangkat ke topik berdasarkan nama user/device.
+- Atur `MQTT_BROKER_HOST` di `ESP/smart_hatchery_modular/app_state.cpp` ke alamat IP privat broker.
+- Firmware memakai library Arduino **PubSubClient**. REST `/api/device/telemetry` tetap ada untuk kompatibilitas klien lama.
 
 ---
 

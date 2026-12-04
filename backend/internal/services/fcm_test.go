@@ -51,6 +51,16 @@ func TestFormatAlertHeaderAndLabel(t *testing.T) {
 	if !strings.Contains(h3, "SUHU RENDAH") {
 		t.Fatalf("unexpected header for low_temperature: %q", h3)
 	}
+
+	hHw, lHw := formatAlertHeaderAndLabel("hardware_fault", "high", "RTC DS3231 gagal")
+	if !strings.Contains(hHw, "HARDWARE") || !strings.Contains(lHw, "Hardware") {
+		t.Fatalf("unexpected header/label for hardware_fault: %q / %q", hHw, lHw)
+	}
+
+	hCmd, lCmd := formatAlertHeaderAndLabel("command_failed", "high", "Perintah timeout")
+	if !strings.Contains(hCmd, "PERINTAH") || !strings.Contains(lCmd, "Perintah") {
+		t.Fatalf("unexpected header/label for command_failed: %q / %q", hCmd, lCmd)
+	}
 }
 
 func TestFCMCooldownAntiSpam(t *testing.T) {
