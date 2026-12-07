@@ -43,6 +43,7 @@ func main() {
 	settingsHandler := handlers.NewSettingsHandler(db, cfg, fcm)
 	alertsAuditHandler := handlers.NewAlertsAuditHandler(db, cfg)
 	backupHandler := handlers.NewBackupHandler(db, cfg)
+	reportsHandler := handlers.NewReportsHandler(db, cfg)
 
 	app := fiber.New(fiber.Config{
 		AppName:     "Smart Hatchery API v2.1",
@@ -102,6 +103,9 @@ func main() {
 
 	protected.Get("/alerts", alertsAuditHandler.GetAlerts)
 	protected.Get("/audit-logs", alertsAuditHandler.GetAuditLogs)
+	protected.Get("/incubation-cycles", reportsHandler.GetIncubationCycles)
+	protected.Get("/incubation-cycles/report", reportsHandler.DownloadAllCyclesReport)
+	protected.Get("/incubation-cycles/:id/report", reportsHandler.DownloadCycleReport)
 
 	protected.Post("/commands", commandsHandler.CreateCommand)
 

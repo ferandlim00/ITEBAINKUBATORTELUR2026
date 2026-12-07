@@ -152,6 +152,24 @@ func runMigrations(db *sql.DB) error {
 			INDEX idx_history_device_time (device_id, recorded_at)
 		) ENGINE=InnoDB`,
 
+		`CREATE TABLE IF NOT EXISTS incubation_cycles (
+			id BIGINT AUTO_INCREMENT PRIMARY KEY,
+			device_id VARCHAR(64) NOT NULL,
+			batch_name VARCHAR(120) NOT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'running',
+			start_day INT NOT NULL DEFAULT 1,
+			last_day INT NOT NULL DEFAULT 1,
+			total_days INT NOT NULL DEFAULT 21,
+			started_at DATETIME NOT NULL,
+			finish_at DATETIME NOT NULL,
+			ended_at DATETIME NULL,
+			target_temperature DECIMAL(4,2) NOT NULL DEFAULT 37.50,
+			notes VARCHAR(255) NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			INDEX idx_cycles_device_started (device_id, started_at DESC)
+		) ENGINE=InnoDB`,
+
 		`CREATE TABLE IF NOT EXISTS commands (
 			id BIGINT AUTO_INCREMENT PRIMARY KEY,
 			device_id VARCHAR(64) NOT NULL,

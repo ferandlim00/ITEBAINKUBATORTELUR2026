@@ -11,6 +11,8 @@ extern float         virtualServoAngle;
 extern float         targetServoAngle;
 extern uint8_t       servoMotionPhase;
 extern bool          servoTestActive;
+extern bool          lampTestActive;
+extern int           lampTestPct;
 
 enum BuzzerCueType {
   BZ_CUE_NONE = 0,
@@ -28,6 +30,9 @@ void commandServoTargetAngle(int angleDeg);
 void applyLampOutput(int intensityPercent);
 void applyVentilationOutput(int angleDeg);
 void startServoHardwareTest();
+void startStepperHardwareTest();
+void startLampHardwareTest();
+void startAllHardwareTest();
 void startTurningCycle();
 void stopTurningCycle(bool completedNormally);
 void updateServoMotions();

@@ -53,11 +53,11 @@ if (-not (Test-Path $CacheDir)) {
 }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-Write-Host "[BUILD] Mengompilasi $SketchDir ..." -ForegroundColor Cyan
+Write-Host "[BUILD] Mengompilasi paralel (--jobs 0) $SketchDir ..." -ForegroundColor Cyan
 Write-Host "        Cache: $CacheDir" -ForegroundColor DarkGray
 
-$fullFqbn = "${Fqbn}:UploadSpeed=$Baud"
-& $cliExe compile --fqbn $fullFqbn --build-path $CacheDir $SketchDir
+$fullFqbn = "${Fqbn}:UploadSpeed=$Baud,FlashFreq=80,DebugLevel=none,EraseFlash=none"
+& $cliExe compile --jobs 0 --fqbn $fullFqbn --build-path $CacheDir $SketchDir
 
 Write-Host "[BUILD] Selesai dalam $([math]::Round($sw.Elapsed.TotalSeconds, 1)) detik." -ForegroundColor Green
 

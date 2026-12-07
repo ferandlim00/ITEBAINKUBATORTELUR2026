@@ -104,7 +104,8 @@ struct IncubatorState {
   uint8_t oledBrightness   = 2;
   bool    oledSwapScreens  = false;
 
-  // Status Koneksi ke Server Web
+  // Status Koneksi ke Server Web & Kesiapan Wi-Fi untuk Menu Tombol OLED
+  bool   wifiEverConnected = false;
   bool   backendChecked    = false;
   bool   backendConnected  = false;
 
@@ -128,7 +129,7 @@ struct NetExchange {
   bool              resultReady    = false;
   bool              resultConnected = false;
   String            resultBody;
-  int               resultHttpCode = -1;
+  int               resultCode     = -1;
 };
 
 extern NetExchange  netBox;

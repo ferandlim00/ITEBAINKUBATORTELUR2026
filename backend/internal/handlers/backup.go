@@ -35,6 +35,7 @@ var backupTables = []string{
 	"commands",
 	"audit_logs",
 	"telemetry_history",
+	"incubation_cycles",
 }
 
 // DownloadBackup handles GET /api/settings/backup?format=sql|json.

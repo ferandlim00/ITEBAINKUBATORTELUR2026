@@ -173,6 +173,9 @@ void evaluateVentilationModes(float e, bool isLockdown) {
 }
 
 void evaluateFuzzyControl() {
+  if (lampTestActive) {
+    return;
+  }
   float e  = state.filteredTemperature - state.targetTemperature;
   float de = 0.0f;
   if (state.tempHistCount > 1) {

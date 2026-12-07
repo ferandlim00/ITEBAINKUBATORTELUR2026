@@ -281,39 +281,7 @@ export async function testFcmNotification(type = 'general') {
   });
 }
 
-export async function downloadDatabaseBackup(format = 'sql') {
-  const fmt = format === 'json' ? 'json' : 'sql';
-  if (USE_MOCK) {
-    await tunggu(300);
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const content = fmt === 'json'
-      ? JSON.stringify({ generated_at: new Date().toISOString(), mode: 'mock', tables: {} }, null, 2)
-      : `-- SMART HATCHERY MOCK BACKUP (${new Date().toISOString()})\nSET NAMES utf8mb4;\n`;
-    const blob = new Blob([content], { type: fmt === 'json' ? 'application/json' : 'application/sql' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `smart_hatchery_backup_mock_${ts}.${fmt}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    return { filename: a.download };
-  }
-
-  const res = await fetch(`${BASE}/settings/backup?format=${encodeURIComponent(fmt)}`, {
-    method: 'GET',
-    credentials: 'include'
-  });
-  if (!res.ok) {
-    if (res.status === 401) onUnauthorized?.();
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? `Gagal mengunduh backup (${res.status})`);
-  }
-  const blob = await res.blob();
-  const disp = res.headers.get('Content-Disposition') ?? '';
-  const match = disp.match(/filename="?([^";]+)"?/i);
-  const filename = match?.[1] ?? `smart_hatchery_backup.${fmt}`;
+function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -322,7 +290,137 @@ export async function downloadDatabaseBackup(format = 'sql') {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+async function fetchDownload(path, fallbackFilename) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'GET',
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized?.();
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message ?? `Gagal mengunduh file (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get('Content-Disposition') ?? '';
+  const match = disp.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] ?? fallbackFilename;
+  triggerBlobDownload(blob, filename);
   return { filename };
+}
+
+export async function downloadDatabaseBackup(format = 'sql') {
+  const fmt = format === 'json' ? 'json' : 'sql';
+  if (USE_MOCK) {
+    await tunggu(300);
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const content = fmt === 'json'
+      ? JSON.stringify({ generated_at: new Date().toISOString(), mode: 'mock', tables: {} }, null, 2)
+      : `-- SMART HATCHERY MOCK BACKUP (${new Date().toISOString()})\nSET NAMES utf8mb4;\n`;
+    const filename = `smart_hatchery_backup_mock_${ts}.${fmt}`;
+    triggerBlobDownload(new Blob([content], { type: fmt === 'json' ? 'application/json' : 'application/sql' }), filename);
+    return { filename };
+  }
+  return fetchDownload(`/settings/backup?format=${encodeURIComponent(fmt)}`, `smart_hatchery_backup.${fmt}`);
+}
+
+function buildMockYearCycles() {
+  const sekarang = Date.now();
+  const list = [];
+  const totalBatch = 15; // Simulasi 1 tahun beternak (~15 batch @ 21-24 hari)
+  for (let i = 0; i < totalBatch; i++) {
+    const id = totalBatch - i;
+    const isRunning = i === 0;
+    const isStopped = i === 5 || i === 11;
+    const startMs = sekarang - (i * 25 + (isRunning ? 12 : 23)) * 86400000;
+    const finishMs = startMs + 21 * 86400000;
+    const lastDay = isRunning ? 13 : isStopped ? 9 : 21;
+    const endMs = isRunning ? null : isStopped ? startMs + 9 * 86400000 : finishMs;
+    const status = isRunning ? 'running' : isStopped ? 'stopped' : 'finished';
+    const dLabel = new Date(startMs).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+    const r = acak(id * 97)();
+    const avgT = +(37.45 + (r - 0.5) * 0.2).toFixed(2);
+    const avgH = +(58 + (r - 0.5) * 6).toFixed(1);
+    list.push({
+      id,
+      batch_name: `Inkubasi #${id} (${dLabel})`,
+      status,
+      start_day: 1,
+      last_day: lastDay,
+      total_days: 21,
+      started_at: new Date(startMs).toISOString(),
+      finish_at: new Date(finishMs).toISOString(),
+      ended_at: endMs ? new Date(endMs).toISOString() : null,
+      target_temperature: 37.5,
+      avg_temp: avgT,
+      min_temp: +(avgT - 0.45).toFixed(2),
+      max_temp: +(avgT + 0.55).toFixed(2),
+      avg_humidity: avgH,
+      min_humidity: +(avgH - 5.2).toFixed(1),
+      max_humidity: +(avgH + 6.4).toFixed(1),
+      sample_count: lastDay * 1440,
+      alert_count: isStopped ? 3 : Math.floor(r * 3),
+      notes: ''
+    });
+  }
+  return list;
+}
+
+export async function getIncubationCycles({ from, to, status } = {}) {
+  if (USE_MOCK) {
+    await tunggu(200);
+    let d = buildMockYearCycles();
+    if (from) d = d.filter((c) => new Date(c.started_at) >= new Date(from));
+    if (to) d = d.filter((c) => new Date(c.started_at) <= new Date(to));
+    if (status && status !== 'semua') d = d.filter((c) => c.status === status);
+    return d;
+  }
+  const q = new URLSearchParams();
+  if (from) q.set('from', from);
+  if (to) q.set('to', to);
+  if (status && status !== 'semua') q.set('status', status);
+  const qs = q.toString();
+  return request('/incubation-cycles' + (qs ? `?${qs}` : ''));
+}
+
+export async function downloadAllCyclesReport({ from, to, status, format = 'csv' } = {}) {
+  const fmt = format === 'json' ? 'json' : 'csv';
+  if (USE_MOCK) {
+    const cycles = await getIncubationCycles({ from, to, status });
+    const filename = `rekap_inkubasi_mock.${fmt}`;
+    if (fmt === 'json') {
+      const content = JSON.stringify({ generated_at: new Date().toISOString(), total_cycles: cycles.length, cycles }, null, 2);
+      triggerBlobDownload(new Blob([content], { type: 'application/json' }), filename);
+    } else {
+      const header = 'ID,Nama Batch,Status,Hari Mulai,Hari Terakhir,Mulai,Berakhir,Target Suhu (C),Rata2 Suhu (C),Rata2 Kelembapan (%),Peringatan';
+      const rows = cycles.map((c) => `${c.id},"${c.batch_name}",${c.status},${c.start_day},${c.last_day},${c.started_at},${c.ended_at ?? '-'},${c.target_temperature},${c.avg_temp},${c.avg_humidity},${c.alert_count}`);
+      triggerBlobDownload(new Blob(['\uFEFF' + [header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' }), filename);
+    }
+    return { filename };
+  }
+  const q = new URLSearchParams({ format: fmt });
+  if (from) q.set('from', from);
+  if (to) q.set('to', to);
+  if (status && status !== 'semua') q.set('status', status);
+  return fetchDownload(`/incubation-cycles/report?${q.toString()}`, `rekap_inkubasi.${fmt}`);
+}
+
+export async function downloadCycleReport(cycleId, format = 'csv') {
+  const fmt = format === 'json' ? 'json' : 'csv';
+  if (USE_MOCK) {
+    const cycles = buildMockYearCycles();
+    const cy = cycles.find((c) => c.id === Number(cycleId)) ?? cycles[0];
+    const filename = `laporan_inkubasi_${cy.id}.${fmt}`;
+    if (fmt === 'json') {
+      triggerBlobDownload(new Blob([JSON.stringify({ generated_at: new Date().toISOString(), cycle: cy }, null, 2)], { type: 'application/json' }), filename);
+    } else {
+      const csvText = `\uFEFFLAPORAN SIKLUS INKUBASI\nBatch,"${cy.batch_name}"\nStatus,${cy.status}\nHari,${cy.start_day} s/d ${cy.last_day}\nRata-rata Suhu,${cy.avg_temp} C\nRata-rata Kelembapan,${cy.avg_humidity}%\nPeringatan,${cy.alert_count}\n`;
+      triggerBlobDownload(new Blob([csvText], { type: 'text/csv;charset=utf-8' }), filename);
+    }
+    return { filename };
+  }
+  return fetchDownload(`/incubation-cycles/${encodeURIComponent(cycleId)}/report?format=${encodeURIComponent(fmt)}`, `laporan_inkubasi_${cycleId}.${fmt}`);
 }
 
 // ---------- Riwayat data sensor untuk grafik ----------

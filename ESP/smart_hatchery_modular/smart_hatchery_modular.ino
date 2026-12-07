@@ -118,9 +118,8 @@ void setup() {
   Serial.println("[TRACE 2] applyLampOutput..."); Serial.flush();
   applyLampOutput(state.lampIntensity);
 
-  // 5. Baca sensor & perbarui siklus 21 hari sebelum Wi-Fi
-  Serial.println("[TRACE 3] pollPhysicalSwitches + readSensorData..."); Serial.flush();
-  pollPhysicalSwitches();
+  // 5. Baca sensor & perbarui siklus 21 hari sebelum Wi-Fi (tombol OLED baru diaktifkan setelah Wi-Fi terhubung)
+  Serial.println("[TRACE 3] readSensorData..."); Serial.flush();
   readSensorData();
   Serial.println("[TRACE 4] updateIncubationCycle..."); Serial.flush();
   updateIncubationCycle();
@@ -150,7 +149,6 @@ void setup() {
     unsigned long startWifi    = millis();
     unsigned long lastBootAnim = millis();
     while (WiFi.status() != WL_CONNECTED && (millis() - startWifi < BOOT_WIFI_TIMEOUT_MS)) {
-      pollPhysicalSwitches();
       updateServoMotions();
       updateBuzzerAlarm();
       if ((servoMotionPhase == SV_PHASE_IDLE) && (millis() - lastBootAnim >= OLED_ANIM_INTERVAL_MS)) {
@@ -161,8 +159,9 @@ void setup() {
     }
 
     if (WiFi.status() == WL_CONNECTED) {
-      connectedSsidDisplay = state.wifiSsid;
-      connectedIpDisplay   = WiFi.localIP().toString();
+      state.wifiEverConnected = true;
+      connectedSsidDisplay    = state.wifiSsid;
+      connectedIpDisplay      = WiFi.localIP().toString();
       Serial.printf("[WIFI] Terhubung ke %s (IP: %s)\n",
                     connectedSsidDisplay.c_str(), connectedIpDisplay.c_str());
       configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
@@ -230,7 +229,7 @@ void loop() {
   applyPendingNetworkResult();
 #endif
 
-  bool fastUiActive = (localUiMode != LOCAL_UI_HOME) || (stableBtnState == LOW) || servoTestActive;
+  bool fastUiActive = (localUiMode != LOCAL_UI_HOME) || (stableBtnState == LOW) || servoTestActive || lampTestActive;
   unsigned long oledInterval = fastUiActive
     ? 60UL
     : ((wifiUiPhase != WIFI_UI_NORMAL) ? OLED_ANIM_INTERVAL_MS : OLED_UPDATE_INTERVAL_MS);

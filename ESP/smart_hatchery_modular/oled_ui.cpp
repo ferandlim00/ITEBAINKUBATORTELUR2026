@@ -351,46 +351,174 @@ void drawButtonHoldProgress(Adafruit_SSD1306& disp) {
   }
   disp.setTextSize(1);
   disp.setCursor(2, 56);
-  disp.print("Klik:Geser  Tahan:OK");
+  disp.print("Tekan:Ganti Tahan:OK");
 }
 
 String getOledMenuLabel(uint8_t idx) {
   char buf[24];
   switch (idx) {
     case 0:
-      if (state.incubationStatus == "running") return "Hentikan Siklus";
-      if (pendingStartDay > 1) {
-        snprintf(buf, sizeof(buf), "Mulai (H-%02d/21)", pendingStartDay);
+      if (state.incubationStatus != "running" && pendingStartDay > 1) {
+        snprintf(buf, sizeof(buf), "1.Mulai (H-%02d/21)", pendingStartDay);
         return String(buf);
       }
-      return "Mulai Inkubasi";
+      return "1.Mulai Inkubasi";
     case 1:
+      return "2.Stop Inkubasi";
+    case 2:
+      return state.buzzerMuted ? "3.Alarm: OFF" : "3.Alarm: ON";
+    case 3:
+      return "4.Status Koneksi";
+    case 4:
+      return "5.Uji Aktuator >";
+    case 5:
       if (state.incubationStatus == "running") {
-        snprintf(buf, sizeof(buf), "Atur Hari: H-%02d", state.currentDay);
+        snprintf(buf, sizeof(buf), "6.Atur Hari:H-%02d", state.currentDay);
       } else {
-        snprintf(buf, sizeof(buf), "Hari Awal: H-%02d", pendingStartDay);
+        snprintf(buf, sizeof(buf), "6.Hari Awal:H-%02d", pendingStartDay);
       }
       return String(buf);
-    case 2:
-      if (state.buzzerMuted)        return "Buzzer: MUTE";
-      if (state.buzzerStyle == 2)   return "Buzzer: LP - NUMB";
-      if (state.buzzerStyle == 1)   return "Buzzer: SMOKE WTR";
-      return "Buzzer: ROCK BEAT";
-    case 3:
-      return "Tes Lagu Rock";
-    case 4:
-      return servoTestActive ? "Servo: Bergerak.." : "Tes Gerak Servo";
-    case 5:
-      if (state.oledBrightness == 0) return "OLED: Hemat Redup";
-      if (state.oledBrightness == 1) return "OLED: Cerah Sedang";
-      return "OLED: Cerah Penuh";
     case 6:
-      return state.oledSwapScreens ? "Layar: Ditukar" : "Layar: Normal";
+      if (state.oledBrightness == 0) return "7.Cerah: Redup";
+      if (state.oledBrightness == 1) return "7.Cerah: Sedang";
+      return "7.Cerah: Penuh";
     case 7:
-      return portalActive ? "Hotspot: AKTIF" : "Hotspot: Mati";
+      return state.oledSwapScreens ? "8.Layar: Ditukar" : "8.Layar: Normal";
     default:
-      return "<< Kembali";
+      return "<< Tutup Menu";
   }
+}
+
+String getOledTestMenuLabel(uint8_t idx) {
+  switch (idx) {
+    case 0: return lampTestActive ? "Lampu: Menguji.." : "1.Uji Lampu Dimmer";
+    case 1: return servoTestActive ? "SG90: Bergerak.." : "2.Uji Servo SG90";
+    case 2: return state.motorRunning ? "3.Stop Stepper" : "3.Uji Stepper 5s";
+    case 3: return "4.Uji Buzzer Alarm";
+    case 4: return "5.Uji Semua Alat";
+    case 5: return "6.Cek Sensor & I2C";
+    case 6:
+      if (state.buzzerStyle == 2) return "7.Lagu: LP-Numb";
+      if (state.buzzerStyle == 1) return "7.Lagu: SmokeWtr";
+      return "7.Lagu: RockBeat";
+    default: return "<< Kembali Menu";
+  }
+}
+
+void tampilOLEDConnStatus(Adafruit_SSD1306& disp) {
+  disp.clearDisplay();
+  disp.setTextColor(SSD1306_WHITE);
+  disp.setTextSize(1);
+
+  disp.setCursor(2, 2);
+  disp.print("STATUS KONEKSI ALAT");
+  disp.drawFastHLine(0, 12, 128, SSD1306_WHITE);
+
+  bool wifiOk = (WiFi.status() == WL_CONNECTED);
+  int  rssi   = wifiOk ? (int)WiFi.RSSI() : 0;
+  String ssid = wifiOk ? WiFi.SSID() : state.wifiSsid;
+  String ip   = wifiOk ? WiFi.localIP().toString()
+                       : (portalActive ? AP_LOCAL_IP.toString() : String("-"));
+
+  disp.setCursor(2, 15);
+  if (portalActive && !wifiOk) {
+    disp.print("WiFi: HOTSPOT SETUP");
+  } else if (wifiOk) {
+    disp.printf("WiFi:ONLINE %ddBm", rssi);
+  } else {
+    disp.print("WiFi: TERPUTUS");
+  }
+
+  disp.setCursor(2, 25);
+  disp.print("SSID: ");
+  disp.print(truncateText(ssid.isEmpty() ? String("-") : ssid, 14));
+
+  disp.setCursor(2, 35);
+  disp.print("IP: ");
+  disp.print(truncateText(ip, 16));
+
+  disp.setCursor(2, 45);
+  const char* srvLabel = !wifiOk ? "OFFLINE"
+                       : (!state.backendChecked ? "MENUNGGU.."
+                       : (state.backendConnected ? "TERHUBUNG" : "GAGAL"));
+  disp.printf("Server: %s", srvLabel);
+
+  disp.drawFastHLine(0, 53, 128, SSD1306_WHITE);
+  if (stableBtnState == LOW && !btnLongPressHandled) {
+    drawButtonHoldProgress(disp);
+  } else {
+    disp.setCursor(2, 56);
+    disp.print("Tekan:Back Tahan:AP");
+  }
+  disp.display();
+}
+
+void tampilOLEDTestMenu(Adafruit_SSD1306& disp) {
+  disp.clearDisplay();
+  disp.setTextColor(SSD1306_WHITE);
+  disp.setTextSize(1);
+
+  disp.setCursor(2, 2);
+  disp.printf("UJI AKTUATOR %d/%d", testMenuCursor + 1, OLED_TEST_MENU_COUNT);
+  disp.drawFastHLine(0, 12, 128, SSD1306_WHITE);
+
+  int startIdx = (int)testMenuCursor - 1;
+  if (startIdx < 0) startIdx = 0;
+  if (startIdx > (int)OLED_TEST_MENU_COUNT - 3) startIdx = (int)OLED_TEST_MENU_COUNT - 3;
+
+  for (int row = 0; row < 3; row++) {
+    int itemIdx = startIdx + row;
+    int y = 15 + (row * 13);
+    bool selected = (itemIdx == (int)testMenuCursor);
+    if (selected) {
+      disp.fillRect(0, y - 1, 128, 11, SSD1306_WHITE);
+      disp.setTextColor(SSD1306_BLACK);
+      disp.setCursor(2, y);
+      disp.print("> ");
+    } else {
+      disp.setTextColor(SSD1306_WHITE);
+      disp.setCursor(2, y);
+      disp.print("  ");
+    }
+    disp.print(truncateText(getOledTestMenuLabel((uint8_t)itemIdx), 18));
+  }
+
+  disp.setTextColor(SSD1306_WHITE);
+  disp.drawFastHLine(0, 53, 128, SSD1306_WHITE);
+  drawButtonHoldProgress(disp);
+  disp.display();
+}
+
+void tampilOLEDHwDiag(Adafruit_SSD1306& disp) {
+  disp.clearDisplay();
+  disp.setTextColor(SSD1306_WHITE);
+  disp.setTextSize(1);
+
+  disp.setCursor(2, 2);
+  disp.print("DIAGNOSA HARDWARE");
+  disp.drawFastHLine(0, 12, 128, SSD1306_WHITE);
+
+  disp.setCursor(2, 15);
+  disp.printf("SHT30:%s  RTC:%s",
+              state.sht30Available ? "OK " : "ERR",
+              state.rtcAvailable ? "OK" : "ERR");
+  disp.setCursor(2, 25);
+  disp.printf("OLED1:%s  OL2:%s",
+              state.oledAvailable ? "OK " : "ERR",
+              state.oled2Available ? "OK" : "ERR");
+  disp.setCursor(2, 35);
+  disp.printf("SG90:%s   LMP:%d%%",
+              (servoHwReady && sg90Servo.attached()) ? "OK" : "ERR",
+              state.lampIntensity);
+  disp.setCursor(2, 45);
+  disp.printf("STP:%s  BZR:%s",
+              state.motorRunning ? "RUN" : "RDY",
+              state.buzzerMuted ? "MUTE" : "ON");
+
+  disp.drawFastHLine(0, 53, 128, SSD1306_WHITE);
+  disp.setCursor(2, 56);
+  disp.print("Klik:Back Tahan:Scan");
+  disp.display();
 }
 
 void tampilOLEDMenu(Adafruit_SSD1306& disp) {
@@ -399,7 +527,7 @@ void tampilOLEDMenu(Adafruit_SSD1306& disp) {
   disp.setTextSize(1);
 
   disp.setCursor(2, 2);
-  disp.printf("PENGATURAN OLED %d/%d", oledMenuCursor + 1, OLED_MENU_COUNT);
+  disp.printf("KENDALI ALAT %d/%d", oledMenuCursor + 1, OLED_MENU_COUNT);
   disp.drawFastHLine(0, 12, 128, SSD1306_WHITE);
 
   // Tampilkan 3 item sekaligus agar baris lega dan mudah dibaca
@@ -515,9 +643,15 @@ void tampilOLEDToast(Adafruit_SSD1306& disp) {
   disp.drawFastHLine(8, 26, 112, SSD1306_WHITE);
   disp.setCursor(10, 35);
   disp.print(truncateText(toastSubtitle, 19));
-  if (servoTestActive) {
+  if (servoTestActive || lampTestActive || state.motorRunning) {
     disp.setCursor(10, 47);
-    disp.printf("Sudut Servo: %d deg", lastServoHwAngle);
+    if (servoTestActive) {
+      disp.printf("SG90:%d Step:%s", lastServoHwAngle, state.motorRunning ? "RUN" : "OFF");
+    } else if (lampTestActive) {
+      disp.printf("Dimmer Lampu: %d%%", lampTestPct);
+    } else {
+      disp.print("Stepper: BERPUTAR");
+    }
   }
   disp.display();
 }
@@ -546,6 +680,12 @@ void updateOledDisplay() {
   auto renderInteractiveOrStatus = [&](Adafruit_SSD1306& disp) {
     if (localUiMode == LOCAL_UI_MENU) {
       tampilOLEDMenu(disp);
+    } else if (localUiMode == LOCAL_UI_CONN_STATUS) {
+      tampilOLEDConnStatus(disp);
+    } else if (localUiMode == LOCAL_UI_TEST_MENU) {
+      tampilOLEDTestMenu(disp);
+    } else if (localUiMode == LOCAL_UI_HW_DIAG) {
+      tampilOLEDHwDiag(disp);
     } else if (localUiMode == LOCAL_UI_PICK_DAY) {
       tampilOLEDPickDay(disp);
     } else if (localUiMode == LOCAL_UI_CONFIRM_START) {

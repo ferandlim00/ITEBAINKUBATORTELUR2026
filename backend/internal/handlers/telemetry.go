@@ -314,6 +314,8 @@ func (h *TelemetryHandler) IngestDeviceTelemetry(c fiber.Ctx) error {
 		deviceID, p.Temperature, p.Humidity, p.Lamp.Intensity, p.Ventilation.Angle, now,
 	)
 
+	syncIncubationCycleRecord(h.db, deviceID, p, incStarted, incFinish, now)
+
 	if p.Wifi.Connected {
 		if ssid := strings.TrimSpace(p.Wifi.SSID); ssid != "" {
 			_, _ = h.db.Exec(

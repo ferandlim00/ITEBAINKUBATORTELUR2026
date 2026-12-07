@@ -121,6 +121,29 @@ type HistoryPoint struct {
 	LampIntensity int     `json:"lamp_intensity"`
 }
 
+// IncubationCycleSummary represents one recorded incubation batch and its aggregated metrics.
+type IncubationCycleSummary struct {
+	ID                int64    `json:"id"`
+	BatchName         string   `json:"batch_name"`
+	Status            string   `json:"status"`
+	StartDay          int      `json:"start_day"`
+	LastDay           int      `json:"last_day"`
+	TotalDays         int      `json:"total_days"`
+	StartedAt         string   `json:"started_at"`
+	FinishAt          string   `json:"finish_at"`
+	EndedAt           *string  `json:"ended_at"`
+	TargetTemperature float64  `json:"target_temperature"`
+	AvgTemp           *float64 `json:"avg_temp"`
+	MinTemp           *float64 `json:"min_temp"`
+	MaxTemp           *float64 `json:"max_temp"`
+	AvgHumidity       *float64 `json:"avg_humidity"`
+	MinHumidity       *float64 `json:"min_humidity"`
+	MaxHumidity       *float64 `json:"max_humidity"`
+	SampleCount       int      `json:"sample_count"`
+	AlertCount        int      `json:"alert_count"`
+	Notes             string   `json:"notes"`
+}
+
 // AlertItem models an alert returned by GET /api/alerts or reported by ESP32.
 type AlertItem struct {
 	ID        int64  `json:"id,omitempty"`

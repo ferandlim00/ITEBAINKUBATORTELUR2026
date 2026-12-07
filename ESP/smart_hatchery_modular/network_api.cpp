@@ -28,7 +28,7 @@ static void setMQTTResult(bool connected, const String& body, int resultCode) {
   netBox.inFlight = false;
   netBox.resultConnected = connected;
   netBox.resultBody = body;
-  netBox.resultHttpCode = resultCode;
+  netBox.resultCode = resultCode;
   netBox.resultReady = true;
   xSemaphoreGive(netBox.mutex);
 }
@@ -375,8 +375,9 @@ void handleWifiPortalAndState() {
 
   if (portalConnecting) {
     if (WiFi.status() == WL_CONNECTED) {
-      state.wifiSsid = pendingWifiSsid;
-      state.wifiPass = pendingWifiPass;
+      state.wifiEverConnected = true;
+      state.wifiSsid          = pendingWifiSsid;
+      state.wifiPass          = pendingWifiPass;
       if (!pendingBackendUrl.isEmpty() &&
           (pendingBackendUrl.startsWith("http://") || pendingBackendUrl.startsWith("https://"))) {
         state.backendUrl = pendingBackendUrl;
@@ -427,6 +428,7 @@ void handleWifiPortalAndState() {
   // Fallback otomatis buka hotspot bila belum ada Wi-Fi atau putus > 30 detik
   if (!portalActive && !portalConnecting) {
     if (WiFi.status() == WL_CONNECTED) {
+      state.wifiEverConnected = true;
       wifiDisconnectedSinceMs = 0;
     } else if (state.wifiSsid.isEmpty()) {
       startWifiPortal();
@@ -467,8 +469,9 @@ bool applyNewWifiWithRollback(const String& newSsid, const String& newPassword) 
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    state.wifiSsid         = newSsid;
-    state.wifiPass         = newPassword;
+    state.wifiEverConnected = true;
+    state.wifiSsid          = newSsid;
+    state.wifiPass          = newPassword;
     state.commAlertPending = false;
     state.commAlertMessage = "";
     saveSettingsToNVS();
@@ -985,14 +988,14 @@ void applyPendingNetworkResult() {
   bool hasResult = false;
   bool ok = false;
   String body;
-  int httpCode = -1;
+  int resultCode = -1;
 
   if (xSemaphoreTake(netBox.mutex, pdMS_TO_TICKS(5)) == pdTRUE) {
     if (netBox.resultReady) {
       hasResult          = true;
       ok                 = netBox.resultConnected;
       body               = netBox.resultBody;
-      httpCode           = netBox.resultHttpCode;
+      resultCode         = netBox.resultCode;
       netBox.resultReady = false;
       netBox.resultBody  = "";
     }
@@ -1020,7 +1023,7 @@ void applyPendingNetworkResult() {
     }
   } else {
     state.backendConnected = false;
-    Serial.printf("[MQTT] Gagal kirim telemetri (kode %d)\n", httpCode);
+    Serial.printf("[MQTT] Gagal kirim telemetri (kode %d)\n", resultCode);
   }
 }
 

@@ -4,14 +4,17 @@
 #include "fuzzy_control.h"
 #include "time_nvs.h"
 #include "network_api.h"
+#include <WiFi.h>
 
-const unsigned long BTN_HOLD_CONFIRM_MS = 850UL;
-const unsigned long LOCAL_UI_TIMEOUT_MS = 15000UL;
-const unsigned long LOCAL_TOAST_MS      = 1800UL;
-const uint8_t       OLED_MENU_COUNT     = 9;
+const unsigned long BTN_HOLD_CONFIRM_MS  = 850UL;
+const unsigned long LOCAL_UI_TIMEOUT_MS  = 15000UL;
+const unsigned long LOCAL_TOAST_MS       = 1800UL;
+const uint8_t       OLED_MENU_COUNT      = 9;
+const uint8_t       OLED_TEST_MENU_COUNT = 8;
 
 LocalUiMode   localUiMode       = LOCAL_UI_HOME;
 uint8_t       oledMenuCursor    = 0;
+uint8_t       testMenuCursor    = 0;
 uint8_t       confirmChoiceIdx  = 0;
 uint8_t       pendingStartDay   = 1;
 uint8_t       dayPickerValue    = 1;
@@ -19,6 +22,21 @@ unsigned long localUiLastActMs  = 0;
 unsigned long localToastStartMs = 0;
 String        toastTitle        = "";
 String        toastSubtitle     = "";
+
+// Menu tombol OLED hanya diaktifkan SETELAH koneksi Wi-Fi berhasil (kecuali mode uji offline).
+static bool isWifiReadyForButtonControl() {
+#if OFFLINE_LOCAL_TEST_MODE
+  return true;
+#else
+  if (wifiUiPhase == WIFI_UI_CONNECTING || wifiUiPhase == WIFI_UI_CONNECTED_ANIM) {
+    return false;
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    state.wifiEverConnected = true;
+  }
+  return state.wifiEverConnected;
+#endif
+}
 
 void applyOledContrastSettings() {
   uint8_t contrast = 0xFF;
@@ -154,91 +172,139 @@ void openConfirmDialog(bool isStartAction) {
 void executeMenuSelection(uint8_t itemIdx) {
   localUiLastActMs = millis();
   switch (itemIdx) {
-    case 0:
+    case 0: // 1. Mulai Inkubasi
       if (state.incubationStatus == "running") {
-        openConfirmDialog(false);
+        char sub[24];
+        snprintf(sub, sizeof(sub), "Aktif: DAY %02d/21", state.currentDay);
+        showOledToast("SUDAH BERJALAN", String(sub));
       } else {
         openConfirmDialog(true);
       }
       break;
 
-    case 1:
+    case 1: // 2. Stop Inkubasi
+      if (state.incubationStatus == "idle") {
+        showOledToast("BELUM BERJALAN", "Status: SIAGA");
+      } else {
+        openConfirmDialog(false);
+      }
+      break;
+
+    case 2: // 3. On / Off Alarm
+      if (state.buzzerMuted) {
+        setBuzzerMuted(false);
+        triggerBuzzerCue(BZ_CUE_CLICK);
+        showOledToast("ALARM: ON", "Suara Alarm Aktif");
+      } else {
+        setBuzzerMuted(true);
+        showOledToast("ALARM: OFF", "Alarm Dibisukan");
+      }
+      break;
+
+    case 3: // 4. Cek Status Koneksi
+      localUiMode = LOCAL_UI_CONN_STATUS;
+      break;
+
+    case 4: // 5. Uji Alat Aktuator
+      testMenuCursor = 0;
+      localUiMode    = LOCAL_UI_TEST_MENU;
+      break;
+
+    case 5: // 6. Atur Hari Inkubasi
       dayPickerValue = (state.incubationStatus == "running")
                        ? (uint8_t)constrain(state.currentDay, 1, INCUBATION_TOTAL_DAYS)
                        : (uint8_t)constrain((int)pendingStartDay, 1, INCUBATION_TOTAL_DAYS);
       localUiMode    = LOCAL_UI_PICK_DAY;
       break;
 
-    case 2:
-      if (state.buzzerMuted) {
-        state.buzzerStyle = 2;
-        setBuzzerMuted(false);
-        triggerBuzzerCue(BZ_CUE_CLICK);
-      } else if (state.buzzerStyle == 2) {
-        state.buzzerStyle = 0;
-        saveSettingsToNVS();
-        triggerBuzzerCue(BZ_CUE_CLICK);
-      } else if (state.buzzerStyle == 0) {
-        state.buzzerStyle = 1;
-        saveSettingsToNVS();
-        triggerBuzzerCue(BZ_CUE_CLICK);
-      } else {
-        setBuzzerMuted(true);
-      }
-      break;
-
-    case 3:
-      triggerBuzzerCue(BZ_CUE_PREVIEW_ROCK);
-      if (state.buzzerStyle == 2)      showOledToast("LINKIN PARK!", "Numb - Playing..");
-      else if (state.buzzerStyle == 1) showOledToast("DEEP PURPLE!", "Smoke On Water");
-      else                             showOledToast("QUEEN ROCK!", "We Will Rock U");
-      break;
-
-    case 4:
-      startServoHardwareTest();
-      showOledToast("TES SERVO", "Ayun 0-45-90 deg");
-      break;
-
-    case 5:
+    case 6: // 7. Kecerahan OLED
       state.oledBrightness = (state.oledBrightness + 1) % 3;
       applyOledContrastSettings();
       saveSettingsToNVS();
       break;
 
-    case 6:
+    case 7: // 8. Tukar Posisi Layar 1/2
       state.oledSwapScreens = !state.oledSwapScreens;
       saveSettingsToNVS();
       showOledToast("POSISI LAYAR", state.oledSwapScreens ? "Layar Ditukar" : "Layar Normal");
       break;
 
-    case 7:
-#if OFFLINE_LOCAL_TEST_MODE
-      showOledToast("MODE OFFLINE", "Wi-Fi Nonaktif");
-#else
-      if (portalActive) {
-        stopWifiPortal();
-        showOledToast("HOTSPOT OFF", "Mode WiFi Normal");
+    default: // << Tutup Menu
+      localUiMode = LOCAL_UI_HOME;
+      break;
+  }
+}
+
+void executeTestMenuSelection(uint8_t itemIdx) {
+  localUiLastActMs = millis();
+  switch (itemIdx) {
+    case 0: // 1. Uji Lampu Dimmer
+      startLampHardwareTest();
+      showOledToast("UJI LAMPU DIMMER", "20->50->80% Lamp");
+      break;
+
+    case 1: // 2. Uji Servo SG90
+      startServoHardwareTest();
+      showOledToast("UJI SERVO SG90", "Ayun 0-45-90 deg");
+      break;
+
+    case 2: // 3. Uji Stepper Pembalik
+      if (state.motorRunning) {
+        startStepperHardwareTest();
+        showOledToast("STEPPER STOP", "Koil 28BYJ OFF");
       } else {
-        startWifiPortal();
-        localUiMode = LOCAL_UI_HOME;
+        startStepperHardwareTest();
+        showOledToast("UJI STEPPER 5s", "28BYJ-48 Aktif");
       }
-#endif
+      break;
+
+    case 3: // 4. Uji Buzzer Alarm
+      triggerBuzzerCue(BZ_CUE_PREVIEW_ROCK);
+      if (state.buzzerStyle == 2)      showOledToast("UJI BUZZER", "LP - Numb");
+      else if (state.buzzerStyle == 1) showOledToast("UJI BUZZER", "Smoke On Water");
+      else                             showOledToast("UJI BUZZER", "We Will Rock U");
+      break;
+
+    case 4: // 5. Uji Semua Aktuator
+      startAllHardwareTest();
+      showOledToast("UJI SEMUA ALAT", "Lmp+SG90+Stp+Bz");
+      break;
+
+    case 5: // 6. Cek Sensor & I2C
+      refreshHardwareStatus();
+      localUiMode = LOCAL_UI_HW_DIAG;
+      break;
+
+    case 6: // 7. Ganti Lagu Alarm
+      state.buzzerStyle = (state.buzzerStyle + 1) % 3;
+      saveSettingsToNVS();
+      triggerBuzzerCue(BZ_CUE_CLICK);
       break;
 
     default:
-      localUiMode = LOCAL_UI_HOME;
+      localUiMode = LOCAL_UI_MENU;
       break;
   }
 }
 
 void handleShortButtonClick() {
   localUiLastActMs = millis();
-  triggerBuzzerCue(BZ_CUE_CLICK);
 
   if (localUiMode == LOCAL_UI_TOAST) {
+    triggerBuzzerCue(BZ_CUE_CLICK);
     localUiMode = LOCAL_UI_HOME;
     return;
   }
+
+  if (!isWifiReadyForButtonControl()) {
+    if (wifiUiPhase != WIFI_UI_CONNECTING && wifiUiPhase != WIFI_UI_CONNECTED_ANIM) {
+      triggerBuzzerCue(BZ_CUE_CLICK);
+      showOledToast("TUNGGU WIFI OK", "Setup: 192.168.4.1");
+    }
+    return;
+  }
+
+  triggerBuzzerCue(BZ_CUE_CLICK);
 
   if (localUiMode == LOCAL_UI_HOME) {
     oledMenuCursor = (isAlarmConditionActive() && !state.buzzerMuted) ? 2 : 0;
@@ -251,8 +317,22 @@ void handleShortButtonClick() {
     return;
   }
 
+  if (localUiMode == LOCAL_UI_CONN_STATUS) {
+    localUiMode = LOCAL_UI_MENU;
+    return;
+  }
+
+  if (localUiMode == LOCAL_UI_TEST_MENU) {
+    testMenuCursor = (testMenuCursor + 1) % OLED_TEST_MENU_COUNT;
+    return;
+  }
+
+  if (localUiMode == LOCAL_UI_HW_DIAG) {
+    localUiMode = LOCAL_UI_TEST_MENU;
+    return;
+  }
+
   if (localUiMode == LOCAL_UI_PICK_DAY) {
-    // Siklus pilihan: 1 -> 2 -> ... -> 21 -> 0 (Batal/Kembali) -> 1
     if (dayPickerValue >= (uint8_t)INCUBATION_TOTAL_DAYS) {
       dayPickerValue = 0;
     } else {
@@ -270,15 +350,52 @@ void handleShortButtonClick() {
 void handleLongButtonHold() {
   localUiLastActMs = millis();
 
+  if (!isWifiReadyForButtonControl()) {
+    if (wifiUiPhase != WIFI_UI_CONNECTING && wifiUiPhase != WIFI_UI_CONNECTED_ANIM) {
+      triggerBuzzerCue(BZ_CUE_CLICK);
+      showOledToast("TUNGGU WIFI OK", "Setup: 192.168.4.1");
+    }
+    return;
+  }
+
   if (localUiMode == LOCAL_UI_HOME) {
     triggerBuzzerCue(BZ_CUE_CLICK);
-    openConfirmDialog(state.incubationStatus != "running");
+    oledMenuCursor = (isAlarmConditionActive() && !state.buzzerMuted) ? 2 : 0;
+    localUiMode    = LOCAL_UI_MENU;
     return;
   }
 
   if (localUiMode == LOCAL_UI_MENU) {
     triggerBuzzerCue(BZ_CUE_CLICK);
     executeMenuSelection(oledMenuCursor);
+    return;
+  }
+
+  if (localUiMode == LOCAL_UI_CONN_STATUS) {
+    triggerBuzzerCue(BZ_CUE_CLICK);
+#if OFFLINE_LOCAL_TEST_MODE
+    showOledToast("MODE OFFLINE", "Wi-Fi Nonaktif");
+#else
+    if (portalActive) {
+      stopWifiPortal();
+      showOledToast("HOTSPOT OFF", "Mode WiFi Normal");
+    } else {
+      startWifiPortal();
+      localUiMode = LOCAL_UI_HOME;
+    }
+#endif
+    return;
+  }
+
+  if (localUiMode == LOCAL_UI_TEST_MENU) {
+    triggerBuzzerCue(BZ_CUE_CLICK);
+    executeTestMenuSelection(testMenuCursor);
+    return;
+  }
+
+  if (localUiMode == LOCAL_UI_HW_DIAG) {
+    triggerBuzzerCue(BZ_CUE_CLICK);
+    refreshHardwareStatus();
     return;
   }
 

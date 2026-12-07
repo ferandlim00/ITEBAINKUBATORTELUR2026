@@ -20,6 +20,34 @@ Folder ini adalah arsitektur firmware modular utama untuk **Smart Hatchery ESP32
 
 ---
 
+## Kenapa Folder Modular Ini Jauh Lebih Cepat Di-Compile?
+
+Pada kode lama (`sketch_nov6a.ino`, ~3.300 baris dalam 1 file), mengubah 1 huruf saja memaksa *compiler* memproses ulang seluruh kode dari awal. Pada folder **`smart_hatchery_modular`** ini:
+1. **Dipecah menjadi 10 unit kompilasi terpisah (`.h` / `.cpp`)**: saat Anda mengubah 1 bagian (misal tampilan `oled_ui.cpp` atau aturan `fuzzy_control.cpp`), *compiler* **hanya mengompilasi ulang 1 file `.cpp` yang berubah**, sedangkan 9 file lainnya langsung mengambil file objek `.o` yang sudah jadi dari *cache*.
+2. **Dijalankan Serentak / Paralel (`--jobs 0`)**: skrip `fast_build.ps1` menjalankan kompilasi multi-file secara serentak menggunakan **seluruh core prosesor (CPU)** laptop.
+3. **Cache Build Permanen (`%LOCALAPPDATA%\arduino_cache_hatchery`)**: hasil kompilasi ratusan file *core* ESP32 & 19 library disimpan permanen sehingga tidak diulang dari nol walaupun Arduino IDE ditutup.
+
+> **Penting untuk Tim:** Selalu edit dan *upload* dari folder **`ESP/smart_hatchery_modular/smart_hatchery_modular.ino`** (jangan lagi mengedit file tunggal `sketch_nov6a.ino` yang lama).
+
+---
+
+## Panduan Tombol Fisik & Menu `KENDALI ALAT` di OLED
+
+Tombol fisik (`GPIO 26` / `GPIO 4`) diaktifkan untuk membuka menu OLED **setelah koneksi Wi-Fi berhasil**:
+- **Tekan biasa (klik singkat `< 0.85 detik`)**: **Ganti / geser pilihan** pada daftar menu.
+- **Tekan tahan (`≥ 0.85 detik` hingga bar penuh)**: **Eksekusi pilihan** yang disorot.
+
+Daftar pilihan **`KENDALI ALAT`** di OLED:
+1. **`1.Mulai Inkubasi`** — Mulai siklus 21 hari (dengan verifikasi 2 langkah aman).
+2. **`2.Stop Inkubasi`** — Hentikan siklus inkubasi (dengan verifikasi 2 langkah aman).
+3. **`3.Alarm: ON` / `OFF`** — Nyalakan atau matikan (*mute*) suara alarm buzzer secara langsung.
+4. **`4.Status Koneksi`** — Cek status Wi-Fi (`ONLINE`/`PUTUS`), nama `SSID`, alamat `IP`, kekuatan sinyal `dBm`, dan status koneksi ke Server Backend *(tekan tahan di layar ini untuk buka/tutup Hotspot Setup Wi-Fi `192.168.4.1`)*.
+5. **`5.Uji Aktuator >`** — Submenu pengujian lengkap: **Uji Lampu Dimmer**, **Uji Servo SG90**, **Uji Stepper 5s**, **Uji Buzzer Alarm**, **Uji Semua Alat**, **Cek Sensor & I2C**, serta **Ganti Lagu Alarm**.
+6. **`6.Hari Awal` / `Atur Hari`** — Pilih atau sesuaikan hari inkubasi (`1..21`).
+7. **`7.Cerah`** & **`8.Layar`** — Atur kecerahan OLED dan tukar posisi Layar 1/2.
+
+---
+
 ## Mode Online Wi-Fi (Default) vs Mode Offline Lokal
 
 Di [config.h](config.h) baris paling atas terdapat flag:

@@ -19,6 +19,16 @@ bool          servoTestActive     = false;
 unsigned long servoTestStartMs    = 0;
 uint8_t       servoTestLastStage  = 255;
 
+bool          lampTestActive      = false;
+unsigned long lampTestStartMs     = 0;
+uint8_t       lampTestLastStage   = 255;
+int           lampTestPct         = 0;
+String        lampTestSavedMode   = "auto";
+int           lampTestSavedPct    = 0;
+
+bool          stepperTestActive   = false;
+unsigned long stepperTestStartMs  = 0;
+
 unsigned long turnCyclePhaseMs    = 0;
 bool          turnCycleHolding    = false;
 int           turnCycleGoalAngle  = 90;
@@ -131,6 +141,43 @@ void startServoHardwareTest() {
   Serial.println("[SERVO-SG90] Tes gerak dimulai (0 -> 45 -> 90 -> kembali)");
 }
 
+void startStepperHardwareTest() {
+  if (state.motorRunning) {
+    stepperTestActive = false;
+    stopTurningCycle(false);
+    Serial.println("[STEPPER-28BYJ48] Tes dihentikan (koil OFF).");
+    return;
+  }
+  stepperTestActive  = true;
+  stepperTestStartMs = millis();
+  startTurningCycle();
+  Serial.println("[STEPPER-28BYJ48] Tes putar 5 detik dimulai...");
+}
+
+void startLampHardwareTest() {
+  if (!lampTestActive) {
+    lampTestSavedMode = state.lampMode;
+    lampTestSavedPct  = state.lampIntensity;
+  }
+  lampTestActive    = true;
+  lampTestStartMs   = millis();
+  lampTestLastStage = 255;
+  lampTestPct       = 20;
+  Serial.println("[DIMMER] Tes bertahap lampu dimulai (20% -> 50% -> 80% -> kembali)");
+}
+
+void startAllHardwareTest() {
+  triggerBuzzerCue(BZ_CUE_PREVIEW_ROCK);
+  startServoHardwareTest();
+  if (!state.motorRunning) {
+    stepperTestActive  = true;
+    stepperTestStartMs = millis();
+    startTurningCycle();
+  }
+  startLampHardwareTest();
+  Serial.println("[ALLTEST] Uji menyeluruh: Buzzer + SG90 + Stepper 28BYJ-48 + Dimmer aktif!");
+}
+
 void startTurningCycle() {
   if (!stepperHwReady) initStepperHardware();
   state.motorRunning     = true;
@@ -193,6 +240,46 @@ void updateServoMotions() {
       servoTestLastStage = 255;
       commandServoTargetAngle(state.ventAngle);
       Serial.println("[SERVO-SG90] Tes gerak selesai.");
+    }
+  }
+
+  // 1b. Mode Tes Bertahap Dimmer Lampu (20% -> 50% -> 80% -> kembali ke mode semula)
+  if (lampTestActive) {
+    unsigned long el = nowMs - lampTestStartMs;
+    if (el < 1200UL) {
+      if (lampTestLastStage != 0) {
+        lampTestLastStage = 0;
+        lampTestPct       = 20;
+        applyLampOutput(20);
+      }
+    } else if (el < 2400UL) {
+      if (lampTestLastStage != 1) {
+        lampTestLastStage = 1;
+        lampTestPct       = 50;
+        applyLampOutput(50);
+      }
+    } else if (el < 3800UL) {
+      if (lampTestLastStage != 2) {
+        lampTestLastStage = 2;
+        lampTestPct       = 80;
+        applyLampOutput(80);
+      }
+    } else {
+      lampTestActive    = false;
+      lampTestLastStage = 255;
+      state.lampMode    = lampTestSavedMode;
+      applyLampOutput(lampTestSavedPct);
+      state.lampFloatPct = (float)state.lampIntensity;
+      Serial.println("[DIMMER] Tes lampu selesai, kembali ke mode semula.");
+    }
+  }
+
+  // 1c. Hentikan otomatis tes Stepper setelah 5 detik (jika dipicu dari menu tes)
+  if (stepperTestActive && state.motorRunning) {
+    if (nowMs - stepperTestStartMs >= 5000UL) {
+      stepperTestActive = false;
+      stopTurningCycle(false);
+      Serial.println("[STEPPER-28BYJ48] Tes 5 detik selesai (koil OFF).");
     }
   }
 

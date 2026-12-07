@@ -33,6 +33,7 @@ Di Docker Compose, Mosquitto hanya dibind ke `127.0.0.1:1883` secara default. Un
 - `DEVICE_ID` dan `DEVICE_API_KEY`: harus sama dengan identitas dan API key di firmware. API key juga menjadi password MQTT client ESP32.
 - `MQTT_PASSWORD`: password acak khusus koneksi bridge backend ke broker; isi di root `.env` yang dipakai Docker Compose.
 - `MQTT_USERNAME` backend tetap `backend`; ACL Mosquitto membatasi client perangkat ke topik berdasarkan nama user/device.
+- ESP32 publish ke `hatchery/<DEVICE_ID>/telemetry` dan menerima perintah/pengaturan dari `hatchery/<DEVICE_ID>/response`.
 - Atur `MQTT_BROKER_HOST` di `ESP/smart_hatchery_modular/app_state.cpp` ke alamat IP privat broker.
 - Firmware memakai library Arduino **PubSubClient**. REST `/api/device/telemetry` tetap ada untuk kompatibilitas klien lama.
 
