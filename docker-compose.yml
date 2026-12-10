@@ -39,7 +39,7 @@ services:
       MYSQL_USER: ${DB_USER:-hatchery_user}
       MYSQL_PASSWORD: ${DB_PASSWORD:-hatchery_secure_pass}
     ports:
-      - "127.0.0.1:3306:3306"
+      - "${MYSQL_PORT_BIND:-127.0.0.1:3307:3306}"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -86,7 +86,7 @@ services:
     volumes:
       - ./firebase-service-account.json:/app/firebase-service-account.json:ro
     ports:
-      - "${BACKEND_PORT_BIND:-3000:3000}"
+      - "${BACKEND_PORT_BIND:-127.0.0.1:3001:3000}"
     networks:
       - smart-hatchery-net
     restart: unless-stopped
@@ -107,7 +107,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT_BIND:-80:80}"
+      - "${FRONTEND_PORT_BIND:-8081:80}"
     networks:
       - smart-hatchery-net
     restart: unless-stopped
