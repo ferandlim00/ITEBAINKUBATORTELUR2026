@@ -1,5 +1,0 @@
-pattern write hatchery/%u/telemetry
-pattern read hatchery/%u/response
-
-user backend
-topic readwrite hatchery/#

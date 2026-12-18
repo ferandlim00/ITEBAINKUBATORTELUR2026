@@ -65,7 +65,6 @@
 #define PIN_BTN_START       26  // Push Button Start Hardware (INPUT_PULLUP)
 #define PIN_BTN_START_ALT   4   // Push Button Start Alternatif/Simulasi (INPUT_PULLUP)
 #define PIN_DIMMER_ZC       34  // Input Zero-Cross Detector RobotDyn AC Dimmer
-#define MQTT_MAX_PACKET_SIZE 2048 // Agar payload JSON sensor commandnya lengkap dan tidak terpotong arduino
 
 // Konfigurasi Servo MG996R 360° Continuous (GPIO 23 - Sistem Timed-Step + Auto-Stop):
 // Karena MG996R varian 360° tidak memiliki sensor batas sudut internal, bukaan 0..90°

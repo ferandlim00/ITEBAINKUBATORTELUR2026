@@ -142,7 +142,7 @@ func formatCommandTargetLabel(target string) string {
 	case "lamp":
 		return "Lampu Pemanas"
 	case "ventilation":
-		return "Ventilasi SG90"
+		return "Ventilasi MG90S"
 	case "turning":
 		return "Pembalik Telur"
 	case "buzzer":

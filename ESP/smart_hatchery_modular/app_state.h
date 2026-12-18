@@ -125,6 +125,8 @@ struct NetExchange {
   volatile bool     pauseRequested = false;
   volatile bool     inFlight       = false;
   bool              jobPending     = false;
+  String            url;
+  String            apiKey;
   String            payload;
   bool              resultReady    = false;
   bool              resultConnected = false;

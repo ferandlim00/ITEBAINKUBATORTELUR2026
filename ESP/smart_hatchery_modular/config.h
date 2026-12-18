@@ -13,7 +13,7 @@
 // ============================================================================
 #define PIN_I2C2_SDA        16  // RX2 - SDA Bus I2C-2 Khusus OLED-2 (0x3C)
 #define PIN_I2C2_SCL        17  // TX2 - SCL Bus I2C-2 Khusus OLED-2 (0x3C)
-#define PIN_SERVO_SG90      23  // Signal Motor Servo SG90 (Ventilasi)
+#define PIN_SERVO_SG90      23  // Signal Motor Servo MG90S (Ventilasi)
 #define PIN_STEPPER_IN1     32  // ULN2003 IN1 - Motor Stepper 28BYJ-48 (Pembalik Telur)
 #define PIN_STEPPER_IN2     33  // ULN2003 IN2 - Motor Stepper 28BYJ-48 (Pembalik Telur)
 #define PIN_STEPPER_IN3     27  // ULN2003 IN3 - Motor Stepper 28BYJ-48 (Pembalik Telur)
@@ -31,7 +31,7 @@
 #define SERVO_SG90_MAX_US        2400
 
 // Konfigurasi Motor Stepper 28BYJ-48 + ULN2003 (Half-Step 8 Fase Non-Blocking)
-#define STEPPER_HALF_STEP_MIN_US 1200UL  // Kecepatan tertinggi (70%)
+#define STEPPER_HALF_STEP_MIN_US 1500UL  // Kecepatan tertinggi (70% / Uji Stepper); 900 us terbukti cuma LED nyala, rotor diam
 #define STEPPER_HALF_STEP_MAX_US 3500UL  // Kecepatan paling halus (10%)
 
 #define BUZZER_LEDC_CHANNEL      4
@@ -48,7 +48,7 @@
 #define OLED_RESET          -1
 
 // ============================================================================
-// 2. KONFIGURASI JARINGAN, MQTT, HOTSPOT PORTAL, & IDENTITAS ALAT
+// 2. KONFIGURASI JARINGAN, HOTSPOT PORTAL, & IDENTITAS ALAT
 // ============================================================================
 extern const char* DEVICE_ID;
 extern const char* DEFAULT_WIFI_SSID;
@@ -67,8 +67,6 @@ extern const char* const DEVICE_API_KEY;
 
 extern const char* const DEFAULT_BACKEND_URL;
 extern const char* const DEFAULT_DEVICE_API_KEY;
-extern const char* const MQTT_BROKER_HOST;
-extern const uint16_t MQTT_BROKER_PORT;
 
 extern const char* NTP_SERVER_1;
 extern const char* NTP_SERVER_2;

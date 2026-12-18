@@ -434,7 +434,7 @@ func (h *TelemetryHandler) reconcileAlerts(deviceID string, p models.DeviceTelem
 	hasSensorErr := false
 	sensorMsg := "Sensor SHT30/SHT31 gagal membaca data 3 kali berturut-turut. Periksa koneksi kabel I2C (GPIO 21/22) dan daya modul sensor."
 	hasHwFault := false
-	hwFaultMsg := "Komponen hardware penting tidak terhubung / gagal merespons. Periksa sambungan RTC DS3231, layar OLED, dan Servo SG90."
+	hwFaultMsg := "Komponen hardware penting tidak terhubung / gagal merespons. Periksa sambungan RTC DS3231, layar OLED, dan Servo MG90S."
 	for _, a := range p.ActiveAlerts {
 		switch a.Type {
 		case "sensor_error":
@@ -463,7 +463,7 @@ func (h *TelemetryHandler) reconcileAlerts(deviceID string, p models.DeviceTelem
 		h.ensureActiveAlert(deviceID, "hardware_fault", "high", hwFaultMsg, notifCfg)
 	} else {
 		h.resolveAlertTypeAndNotify(deviceID, "hardware_fault",
-			"Seluruh komponen hardware (RTC DS3231, OLED, dan Servo SG90) kembali terhubung dan merespons normal.", notifCfg)
+			"Seluruh komponen hardware (RTC DS3231, OLED, dan Servo MG90S) kembali terhubung dan merespons normal.", notifCfg)
 	}
 
 	// Evaluate temperature thresholds with hysteresis (36.5 - 38.5 °C)

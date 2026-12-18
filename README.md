@@ -1,6 +1,6 @@
 # Smart Hatchery IoT — Sistem Pemantauan & Kendali Inkubator Telur Otomatis
 
-Sistem **Internet of Things (IoT)** *end-to-end* untuk memantau dan mengendalikan proses penetasan telur selama **siklus 21 hari** secara otomatis menggunakan **Logika Fuzzy Mamdani** pada **ESP32**, didukung MQTT untuk perangkat, REST API **Go Fiber v3 + MySQL 8.4**, antarmuka web reaktif **SvelteKit (Svelte 5) + Tailwind CSS v4**, serta orkestrasi kontainer **Docker Compose + Nginx**.
+Sistem **Internet of Things (IoT)** *end-to-end* untuk memantau dan mengendalikan proses penetasan telur selama **siklus 21 hari** secara otomatis menggunakan **Logika Fuzzy Mamdani** pada **ESP32**, didukung REST API **Go Fiber v3 + MySQL 8.4**, antarmuka web reaktif **SvelteKit (Svelte 5) + Tailwind CSS v4**, serta orkestrasi kontainer **Docker Compose + Nginx**.
 
 ---
 
@@ -61,21 +61,19 @@ flowchart LR
 
     subgraph DOCKER["Docker Stack (Server / VPS)"]
         NGINX["Nginx Frontend (Port 80 - SPA & Reverse Proxy /api/)"]
-        MQTT["Mosquitto MQTT (Port 1883 - jaringan privat)"]
         FIBER["Go Fiber v3 API (Auth, Commands, Telemetry)"]
-        MYSQL[("MySQL 8.4 (8 Tabel Persisten)")]
-        TG["Telegram Bot API"]
+        MYSQL[("MySQL 8.4 (Persisten)")]
+        FCM["Firebase Cloud Messaging (FCM)"]
         NGINX -- "/api/*" --> FIBER
-        MQTT <--> FIBER
         FIBER <--> MYSQL
-        FIBER --> TG
+        FIBER --> FCM
     end
 
     subgraph CLIENT["Browser Operator"]
         UI["SvelteKit SPA (Dashboard, Kontrol, Grafik, Pengaturan, Peringatan, Riwayat)"]
     end
 
-    ESP -- "MQTT telemetry / response tiap 5s" --> MQTT
+    ESP -- "HTTP/HTTPS POST /api/device/telemetry tiap 5s" --> NGINX
     UI -- "REST API /api/* (Cookie HttpOnly session_id)" --> NGINX
 ```
 
@@ -86,7 +84,7 @@ flowchart LR
 ```text
 .
 ├── ESP/
-│   ├── smart_hatchery_modular/           # Firmware modular utama, MQTT PubSubClient
+│   ├── smart_hatchery_modular/           # Firmware modular utama (HTTP/HTTPS REST)
 │   │   └── smart_hatchery_modular.ino
 │   ├── sketch_nov6a/
 │   │   └── sketch_nov6a.ino              # Firmware lama (REST)
@@ -102,7 +100,7 @@ flowchart LR
 │   │   ├── handlers/                     # Handler Auth, Telemetry, Commands, Settings, Alerts, Audit
 │   │   ├── middleware/                   # Session cookie auth, LoginRateLimiter, Device API key
 │   │   ├── models/                       # Definisi struct request/response & entitas DB
-│   │   └── services/                     # Notifikasi dan MQTT bridge
+│   │   └── services/                     # Layanan notifikasi FCM
 │   ├── Dockerfile                        # Multi-stage build Go (menghasilkan binary server & create-user)
 │   ├── .env.example                      # Contoh konfigurasi environment backend lokal
 │   └── README.md                         # Dokumentasi khusus modul backend
@@ -114,15 +112,10 @@ flowchart LR
 │   ├── nginx.conf                        # Konfigurasi SPA routing, security headers, & proxy /api/
 │   ├── .env.example                      # Saklar VITE_USE_MOCK=true/false
 │   └── README.md                         # Dokumentasi khusus modul frontend
-├── mqtt/                                 # Konfigurasi Mosquitto + ACL device/backend
-├── docker-compose.yml                    # Orkestrasi MySQL, Mosquitto, Backend Go Fiber, Frontend
+├── docker-compose.yml                    # Orkestrasi MySQL, Backend Go Fiber, Frontend
 ├── .env.docker                           # Template environment variable untuk Docker Compose & VPS
 └── DOKUMENTASI_SISTEM_LENGKAP.md         # Dokumentasi teknis mendalam seluruh lapisan kode
 ```
-
-### MQTT Perangkat
-
-Firmware modular ESP32 memakai MQTT pada jaringan privat saja (port 1883 tanpa TLS); jangan membuka port tersebut ke internet. Mosquitto pada Compose secara default hanya bind ke `127.0.0.1`. Untuk ESP32 pada LAN yang sama, atur `MQTT_PORT_BIND` di `.env` ke IP privat server, dan sesuaikan `MQTT_BROKER_HOST` di `ESP/smart_hatchery_modular/app_state.cpp` ke IP tersebut. `DEVICE_ID` dan `DEVICE_API_KEY` harus sama di `.env` dan firmware; `MQTT_PASSWORD` adalah password khusus client backend.
 
 ---
 
@@ -146,19 +139,19 @@ Firmware modular ESP32 memakai MQTT pada jaringan privat saja (port 1883 tanpa T
 
 ### Opsi A: Menggunakan Docker Compose (Direkomendasikan)
 
-Cara tercepat untuk menjalankan **MySQL 8.4 + Mosquitto MQTT + Backend Go Fiber + Frontend Nginx** sekaligus:
+Cara tercepat untuk menjalankan **MySQL 8.4 + Backend Go Fiber + Frontend Nginx** sekaligus:
 
 1. Pastikan **Docker** dan **Docker Compose** sudah berjalan.
-2. Salin `.env.docker` menjadi `.env`, lalu ganti password MQTT dan kredensial bawaan sebelum deployment. Untuk akses ESP32 pada LAN privat, set `MQTT_PORT_BIND` ke IP privat server, misalnya `192.168.1.10:1883:1883`. Default hanya membuka port MQTT di localhost.
+2. Salin `.env.docker` menjadi `.env`, lalu ganti kredensial dan `DEVICE_API_KEY` bawaan sebelum deployment.
 3. Jalankan stack dari direktori utama repositori:
    ```bash
    docker compose up -d --build
    ```
-4. Periksa status kontainer hingga layanan MySQL, MQTT, backend, dan frontend aktif:
+4. Periksa status kontainer hingga layanan MySQL, backend, dan frontend aktif:
    ```bash
    docker compose ps
    ```
-5. Ubah `MQTT_BROKER_HOST` di `ESP/smart_hatchery_modular/app_state.cpp` ke IP privat Mosquitto, lalu compile dan upload firmware modular. ESP32 harus berada pada jaringan privat yang dapat menjangkau alamat tersebut.
+5. Pastikan `DEFAULT_BACKEND_URL` dan `DEVICE_API_KEY` di `ESP/smart_hatchery_modular/app_state.cpp` cocok dengan server & `.env`, lalu compile dan upload firmware modular.
 6. Buka browser ke **`http://localhost`** dan masuk menggunakan akun operator bawaan:
    - **Username:** `operator1`
    - **Password:** `operator12345`
@@ -205,8 +198,7 @@ Buka **`http://localhost:5173`** dan login dengan `operator1` / `operator12345`.
    - `Adafruit SSD1306` + `Adafruit GFX Library` (oleh Adafruit)
    - `RTClib` (oleh Adafruit)
    - `ESP32Servo` (oleh Kevin Harrington / John K. Bennett)
-   - `PubSubClient` (oleh Nick O'Leary)
-4. Di `ESP/smart_hatchery_modular/app_state.cpp`, set `MQTT_BROKER_HOST` ke IP privat server Mosquitto. `DEVICE_ID` dan `DEVICE_API_KEY` firmware harus cocok dengan nilai di `.env`; `MQTT_PASSWORD` adalah password bridge backend.
+4. Di `ESP/smart_hatchery_modular/app_state.cpp`, pastikan `BACKEND_DOMAIN_URL` / `DEVICE_API_KEY` cocok dengan nilai di `.env`.
 5. Compile dan upload. Detail compile ada di [`ESP/smart_hatchery_modular/CARA_COMPILE_CEPAT.md`](./ESP/smart_hatchery_modular/CARA_COMPILE_CEPAT.md).
 
 ---

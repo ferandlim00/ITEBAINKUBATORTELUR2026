@@ -229,10 +229,10 @@ void loop() {
   applyPendingNetworkResult();
 #endif
 
-  bool fastUiActive = (localUiMode != LOCAL_UI_HOME) || (stableBtnState == LOW) || servoTestActive || lampTestActive;
+  bool fastUiActive = !stepperTestActive && ((localUiMode != LOCAL_UI_HOME) || (stableBtnState == LOW) || servoTestActive || lampTestActive);
   unsigned long oledInterval = fastUiActive
     ? 60UL
-    : ((wifiUiPhase != WIFI_UI_NORMAL) ? OLED_ANIM_INTERVAL_MS : OLED_UPDATE_INTERVAL_MS);
+    : ((stepperTestActive || wifiUiPhase != WIFI_UI_NORMAL) ? OLED_ANIM_INTERVAL_MS : OLED_UPDATE_INTERVAL_MS);
   if ((servoMotionPhase == SV_PHASE_IDLE) && (nowMs - lastOledMillis >= oledInterval)) {
     lastOledMillis = nowMs;
     updateOledDisplay();

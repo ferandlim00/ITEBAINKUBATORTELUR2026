@@ -266,7 +266,7 @@ func (f *FCMNotifier) SendTest(username, simType string) error {
 			fmt.Sprintf("[UJI SIMULASI oleh %s] Sensor SHT30/SHT31 (0x44) gagal membaca data 3 kali berturut-turut.", who))
 	case "hardware_fault":
 		return f.SendTopicAlert("hardware_fault", "high",
-			fmt.Sprintf("[UJI SIMULASI oleh %s] Komponen hardware tidak terhubung: RTC DS3231 (0x68), Servo SG90 PWM (GPIO 23).", who))
+			fmt.Sprintf("[UJI SIMULASI oleh %s] Komponen hardware tidak terhubung: RTC DS3231 (0x68), Servo MG90S PWM (GPIO 23).", who))
 	case "motor_fault":
 		return f.SendTopicAlert("motor_fault", "high",
 			fmt.Sprintf("[UJI SIMULASI oleh %s] Motor pembalik aktif tetapi sensor posisi tidak mendeteksi putaran!", who))

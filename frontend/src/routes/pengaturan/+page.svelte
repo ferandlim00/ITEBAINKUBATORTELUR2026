@@ -13,7 +13,7 @@
     { key: 'low_temperature', judul: 'Suhu terlalu dingin (< 36,5°C)', ket: 'Peringatan saat suhu inkubator turun di bawah batas aman bawah (pulih >= 36,8°C).' },
     { key: 'humidity_warning', judul: 'Kelembapan di luar rentang aman', ket: 'Setter (Hari 1–18): 45%–70% | Lockdown (Hari 19–21): 60%–78%.' },
     { key: 'sensor_error', judul: 'Sensor SHT30 / SHT31 tidak terbaca', ket: 'Peringatan bila pembacaan sensor suhu & kelembapan (0x44) gagal 3 kali berturut-turut.' },
-    { key: 'hardware_fault', judul: 'Komponen hardware gagal terhubung', ket: 'Deteksi putus/gagal respons pada RTC DS3231 (0x68), kedua layar OLED (0x3C), atau Servo SG90 PWM (GPIO 23).' },
+    { key: 'hardware_fault', judul: 'Komponen hardware gagal terhubung', ket: 'Deteksi putus/gagal respons pada RTC DS3231 (0x68), kedua layar OLED (0x3C), atau Servo MG90S PWM (GPIO 23).' },
     { key: 'motor_fault', judul: 'Gangguan motor pembalik', ket: 'Peringatan bila terjadi gangguan pada sistem pembalik telur / sensor posisi.' },
     { key: 'command_failed', judul: 'Perintah kontrol gagal dijalankan / timeout', ket: 'Peringatan saat perintah ditolak ESP32 atau tidak dikonfirmasi lewat batas waktu 60 detik.' },
     { key: 'communication', judul: 'Alat offline / putus koneksi (> 45 detik)', ket: 'Peringatan saat ESP32 tidak melapor > 45 detik atau gagal ganti Wi-Fi.' },
@@ -26,7 +26,7 @@
     { value: 'low_temperature', label: 'Peringatan: Suhu Terlalu Dingin (< 36,5°C)' },
     { value: 'humidity_warning', label: 'Peringatan: Kelembapan Di Luar Batas' },
     { value: 'sensor_error', label: 'Gangguan Sensor SHT30 / SHT31 (0x44)' },
-    { value: 'hardware_fault', label: 'Komponen Hardware Terputus (RTC / OLED / SG90)' },
+    { value: 'hardware_fault', label: 'Komponen Hardware Terputus (RTC / OLED / MG90S)' },
     { value: 'motor_fault', label: 'Gangguan Motor Pembalik Telur' },
     { value: 'command_failed', label: 'Perintah Kontrol Gagal / Timeout > 60 Detik' },
     { value: 'communication', label: 'Koneksi ESP32 Terputus / Offline' }

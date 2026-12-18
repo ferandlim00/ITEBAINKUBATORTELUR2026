@@ -12,6 +12,7 @@ extern float         targetServoAngle;
 extern uint8_t       servoMotionPhase;
 extern bool          servoTestActive;
 extern bool          lampTestActive;
+extern bool          stepperTestActive;
 extern int           lampTestPct;
 
 enum BuzzerCueType {

@@ -261,7 +261,7 @@ void evaluateFuzzyControl() {
 }
 
 void updateIncubationCycle() {
-  if (state.motorRunning) {
+  if (state.motorRunning && !stepperTestActive) {
     if (millis() - state.motorTurnStartMs >= (unsigned long)state.motorDurationSeconds * 1000UL) {
       stopTurningCycle(true);
     }
@@ -291,7 +291,7 @@ void updateIncubationCycle() {
     state.stage      = (state.currentDay >= INCUBATION_LOCKDOWN_START) ? "lockdown" : "turning";
     if (state.stage == "lockdown") {
       state.nextTurningEpoch = 0;
-      if (state.motorRunning) stopTurningCycle(false);
+      if (state.motorRunning && !stepperTestActive) stopTurningCycle(false);
       state.turningStatus = "lockdown";
     } else if (!state.motorRunning) {
       state.turningStatus = "idle";
@@ -305,7 +305,7 @@ void updateIncubationCycle() {
     if (state.stage != "lockdown") state.ventForceEvalImmediate = true;
     state.stage            = "lockdown";
     state.nextTurningEpoch = 0;
-    if (state.motorRunning) stopTurningCycle(false);
+    if (state.motorRunning && !stepperTestActive) stopTurningCycle(false);
     state.turningStatus = "lockdown";
     saveSettingsToNVS();
     return;
@@ -320,7 +320,7 @@ void updateIncubationCycle() {
     if (state.stage != "lockdown") state.ventForceEvalImmediate = true;
     state.stage            = "lockdown";
     state.nextTurningEpoch = 0;
-    if (state.motorRunning) stopTurningCycle(false);
+    if (state.motorRunning && !stepperTestActive) stopTurningCycle(false);
     state.turningStatus = "lockdown";
   } else {
     state.stage = "turning";

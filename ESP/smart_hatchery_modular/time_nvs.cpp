@@ -71,7 +71,10 @@ void loadSettingsFromNVS() {
   state.deviceApiKey         = prefs.getString("api_key", DEFAULT_DEVICE_API_KEY);
   if (state.backendUrl.isEmpty() ||
       state.backendUrl == "https://itebaincubatortelur.cc.cd/api/device/telemetry" ||
-      state.backendUrl == "https://aapanel.itebaincubatortelur.cc.cd/api/device/telemetry") {
+      state.backendUrl == "https://aapanel.itebaincubatortelur.cc.cd/api/device/telemetry" ||
+      state.backendUrl == "https://app.itebaincubatortelur.cc.cd/api/device/telemetry" ||
+      state.backendUrl == "http://192.168.100.4:3000/api/device/telemetry" ||
+      state.backendUrl == "http://100.102.108.69:3000/api/device/telemetry") {
     state.backendUrl = DEFAULT_BACKEND_URL;
   }
   if (state.deviceApiKey.isEmpty()) state.deviceApiKey = DEFAULT_DEVICE_API_KEY;

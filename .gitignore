@@ -16,6 +16,11 @@ android-native/.gradle/
 android-native/build/
 android-native/app/build/
 android-native/local.properties
+flutter-app/android/app/google-services.json
+flutter-app/.dart_tool/
+flutter-app/build/
+flutter-app/android/.gradle/
+flutter-app/android/local.properties
 *.apk
 
 # Node / SvelteKit

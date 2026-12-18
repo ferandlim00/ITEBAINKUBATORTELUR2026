@@ -17,15 +17,13 @@ const IPAddress AP_LOCAL_IP(192, 168, 4, 1);
 const IPAddress AP_GATEWAY_IP(192, 168, 4, 1);
 const IPAddress AP_SUBNET_MASK(255, 255, 255, 0);
 
-const char* const BACKEND_DOMAIN_URL     = "https://app.itebaincubatortelur.cc.cd/api/device/telemetry";
+const char* const BACKEND_DOMAIN_URL     = "https://smart.itebaincubatortelur.cc.cd/api/device/telemetry";
 const char* const BACKEND_FALLBACK_URL   = "http://192.168.100.4:3000/api/device/telemetry";
 const char* const BACKEND_TELEMETRY_URL  = "http://100.102.108.69:3000/api/device/telemetry";
 const char* const DEVICE_API_KEY         = "secret-device-token-esp32";
 
 const char* const DEFAULT_BACKEND_URL    = BACKEND_DOMAIN_URL;
 const char* const DEFAULT_DEVICE_API_KEY = DEVICE_API_KEY;
-const char* const MQTT_BROKER_HOST       = "192.168.100.4";
-const uint16_t MQTT_BROKER_PORT          = 1883;
 
 const char* NTP_SERVER_1           = "pool.ntp.org";
 const char* NTP_SERVER_2           = "id.pool.ntp.org";

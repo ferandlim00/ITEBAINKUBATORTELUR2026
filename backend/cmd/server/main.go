@@ -126,9 +126,6 @@ func main() {
 	// Background watcher tiap 5 detik untuk mendeteksi perangkat offline > stale_seconds (15 detik)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := services.StartMQTTBridge(ctx, cfg); err != nil {
-		log.Fatalf("Gagal menginisialisasi MQTT: %v", err)
-	}
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()

@@ -15,7 +15,7 @@ Folder ini adalah arsitektur firmware modular utama untuk **Smart Hatchery ESP32
 | `fuzzy_control.h` / `.cpp` | Fuzzy Mamdani lampu, 4-mode ventilasi (`0°, 15°, 40°, 90°`), siklus 21 hari, & sensor SHT30 |
 | `oled_ui.h` / `.cpp` | Bitmap `PROGMEM`, tampilan Dual OLED SSD1306 (`Wire` & `I2C_Dua`), & layar pilih hari (`1..21`) |
 | `button_menu.h` / `.cpp` | Push button (`GPIO 26` / `GPIO 4`), verifikasi 2 langkah, pemilih `start_day`/`set_day`, & menu OLED |
-| `network_api.h` / `.cpp` | Hotspot Captive Portal, parsing perintah JSON (`start_day`, `set_day`, aktuator), `active_alerts`, & task MQTT Core 0 |
+| `network_api.h` / `.cpp` | Hotspot Captive Portal, parsing perintah JSON (`start_day`, `set_day`, aktuator), `active_alerts`, & task HTTP/HTTPS Core 0 |
 | `serial_console.h` / `.cpp` | Kontrol & pengujian seluruh aktuator serta hari inkubasi langsung via Serial Monitor (`115200`) |
 
 ---
@@ -56,12 +56,12 @@ Di [config.h](config.h) baris paling atas terdapat flag:
 #define OFFLINE_LOCAL_TEST_MODE  0
 ```
 
-- **`0` (Default — Mode Online):** Mengaktifkan Wi-Fi Station, Hotspot Captive Portal (`192.168.4.1`), sinkronisasi jam NTP, dan pertukaran telemetri/perintah MQTT tiap 5 detik.
+- **`0` (Default — Mode Online):** Mengaktifkan Wi-Fi Station, Hotspot Captive Portal (`192.168.4.1`), sinkronisasi jam NTP, dan pertukaran telemetri/perintah HTTP/HTTPS POST tiap 5 detik.
 - **`1` (Mode Pengujian Lokal Tanpa Wi-Fi):** Mematikan radio Wi-Fi (`WIFI_OFF`) untuk pengujian meja dengan kabel USB laptop tanpa gangguan lonjakan arus Wi-Fi.
 
-### Koneksi MQTT (Jaringan Privat)
+### Koneksi Backend HTTP/HTTPS POST
 
-Instal library **PubSubClient** melalui Arduino Library Manager. Atur `MQTT_BROKER_HOST` di `app_state.cpp` ke IP privat server Mosquitto; port default `1883`. ESP32 dan broker harus bisa saling menjangkau pada jaringan privat yang sama. Jangan membuka port MQTT tanpa TLS ke internet. `DEVICE_ID` dan `DEVICE_API_KEY` firmware harus sama dengan `.env` Docker.
+Telemetri dikirim lewat HTTPS POST ke `BACKEND_DOMAIN_URL` di `app_state.cpp` (default `https://smart.itebaincubatortelur.cc.cd/api/device/telemetry`) dengan header `X-Device-Key`. URL bisa diganti dari portal hotspot. `DEVICE_ID` dan `DEVICE_API_KEY` firmware harus sama dengan `.env` backend.
 
 ### Perintah Kontrol Terminal (Serial Monitor `115200` baud)
 - `help` — tampilkan semua perintah

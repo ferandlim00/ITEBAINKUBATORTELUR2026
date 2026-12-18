@@ -6,41 +6,9 @@
 #include "oled_ui.h"
 #include "time_nvs.h"
 #include <WiFi.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
-#include <PubSubClient.h>
-#include <stdio.h>
-#include <string.h>
-
-static WiFiClient mqttTransport;
-static PubSubClient mqttClient(mqttTransport);
-static char mqttTelemetryTopic[96];
-static char mqttResponseTopic[96];
-static volatile bool mqttResponseReceived = false;
-
-static void setMQTTResult(bool connected, const String& body, int resultCode) {
-  if (netBox.mutex == NULL) return;
-  if (xSemaphoreTake(netBox.mutex, portMAX_DELAY) != pdTRUE) return;
-  if (!connected && netBox.resultReady && netBox.resultConnected) {
-    netBox.inFlight = false;
-    xSemaphoreGive(netBox.mutex);
-    return;
-  }
-  netBox.inFlight = false;
-  netBox.resultConnected = connected;
-  netBox.resultBody = body;
-  netBox.resultCode = resultCode;
-  netBox.resultReady = true;
-  xSemaphoreGive(netBox.mutex);
-}
-
-static void handleMQTTMessage(char* topic, byte* payload, unsigned int length) {
-  if (strcmp(topic, mqttResponseTopic) != 0) return;
-  String body;
-  body.reserve(length + 1);
-  body.concat(reinterpret_cast<const char*>(payload), length);
-  mqttResponseReceived = true;
-  setMQTTResult(true, body, 200);
-}
 
 bool applyNewWifiWithRollback(const String& newSsid, const String& newPassword);
 void processIncomingCommand(JsonVariantConst cmdObj);
@@ -98,13 +66,12 @@ const char PORTAL_HTML[] PROGMEM =
   "    <input id='pass' name='pass' type='password' maxlength='63' placeholder='Minimal 8 karakter (kosong jika terbuka)'>\n"
   "    <div class='row'><input type='checkbox' id='show' onchange=\"pass.type=this.checked?'text':'password'\"><label for='show' style='margin:0;font-weight:400'>Tampilkan kata sandi</label></div>\n"
   "    <details>\n"
-  "      <summary>Pengaturan REST Lama (Opsional)</summary>\n"
-  "      <label for='burl'>URL Backend REST (kompatibilitas)</label>\n"
+  "      <summary>Pengaturan Server Backend (Opsional)</summary>\n"
+  "      <label for='burl'>URL Backend REST API</label>\n"
   "      <div id='presetBox' class='presets'></div>\n"
   "      <input id='burl' name='backend_url' placeholder='https://.../api/device/telemetry'>\n"
-  "      <label for='akey'>Device API Key / password MQTT ESP32</label>\n"
+  "      <label for='akey'>Device API Key (X-Device-Key)</label>\n"
   "      <input id='akey' name='api_key' placeholder='Token rahasia alat'>\n"
-  "      <small>Host MQTT diatur melalui MQTT_BROKER_HOST pada firmware.</small>\n"
   "    </details>\n"
   "    <button type='submit' class='btn' id='subBtn'>Simpan & Hubungkan</button>\n"
   "  </form>\n"
@@ -710,7 +677,7 @@ void processIncomingSettings(JsonVariantConst settingsObj) {
 }
 
 // ============================================================================
-// 17. PENGIRIMAN TELEMETRI MQTT TIAP 5 DETIK
+// 17. PENGIRIMAN TELEMETRI HTTP/HTTPS TIAP 5 DETIK
 // ============================================================================
 void sendTelemetryAndPollBackend() {
   if (portalActive || portalConnecting || state.wifiSsid.isEmpty()) {
@@ -882,7 +849,9 @@ void sendTelemetryAndPollBackend() {
   if (netBox.mutex != NULL) {
     if (xSemaphoreTake(netBox.mutex, pdMS_TO_TICKS(10)) == pdTRUE) {
       if (!netBox.inFlight && !netBox.jobPending) {
-        netBox.payload  = payload;
+        netBox.url        = state.backendUrl;
+        netBox.apiKey     = state.deviceApiKey;
+        netBox.payload    = payload;
         netBox.jobPending = true;
       }
       xSemaphoreGive(netBox.mutex);
@@ -892,19 +861,6 @@ void sendTelemetryAndPollBackend() {
 
 void telemetryNetworkTask(void* pvParameters) {
   (void)pvParameters;
-  mqttClient.setServer(MQTT_BROKER_HOST, MQTT_BROKER_PORT);
-  if (!mqttClient.setBufferSize(2048)) {
-    Serial.println("[MQTT] Gagal mengalokasikan buffer paket 2048 byte.");
-  }
-  mqttClient.setKeepAlive(30);
-  mqttClient.setSocketTimeout(3);
-  mqttClient.setCallback(handleMQTTMessage);
-  snprintf(mqttTelemetryTopic, sizeof(mqttTelemetryTopic), "hatchery/%s/telemetry", DEVICE_ID);
-  snprintf(mqttResponseTopic, sizeof(mqttResponseTopic), "hatchery/%s/response", DEVICE_ID);
-  unsigned long lastConnectAttemptMs = 0;
-  unsigned long responseWaitStartedMs = 0;
-  bool waitingForResponse = false;
-  bool responseTimeoutReported = false;
 
   for (;;) {
     if (netBox.mutex == NULL) {
@@ -913,47 +869,20 @@ void telemetryNetworkTask(void* pvParameters) {
     }
 
     if (netBox.pauseRequested || WiFi.status() != WL_CONNECTED) {
-      if (mqttClient.connected()) mqttClient.disconnect();
-      if (waitingForResponse) {
-        waitingForResponse = false;
-        setMQTTResult(false, "", -1);
-      }
       vTaskDelay(pdMS_TO_TICKS(80));
       continue;
     }
 
-    if (!mqttClient.connected()) {
-      if (millis() - lastConnectAttemptMs >= 5000UL) {
-        lastConnectAttemptMs = millis();
-        if (mqttClient.connect(DEVICE_ID, DEVICE_ID, state.deviceApiKey.c_str())) {
-          Serial.printf("[MQTT] Terhubung ke %s:%u\n", MQTT_BROKER_HOST, MQTT_BROKER_PORT);
-          if (!mqttClient.subscribe(mqttResponseTopic)) {
-            Serial.println("[MQTT] Subscribe topik balasan gagal.");
-            mqttClient.disconnect();
-            setMQTTResult(false, "", -1);
-          }
-        } else {
-          Serial.printf("[MQTT] Koneksi gagal (state %d), mencoba ulang.\n", mqttClient.state());
-          setMQTTResult(false, "", -1);
-        }
-      }
-      vTaskDelay(pdMS_TO_TICKS(50));
-      continue;
-    }
-
-    mqttClient.loop();
-    if (mqttResponseReceived) {
-      mqttResponseReceived = false;
-      waitingForResponse = false;
-      responseTimeoutReported = false;
-    }
-
+    String localUrl;
+    String localApiKey;
     String localPayload;
     bool   hasJob = false;
 
     if (xSemaphoreTake(netBox.mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
       if (netBox.jobPending) {
-        localPayload = netBox.payload;
+        localUrl          = netBox.url;
+        localApiKey       = netBox.apiKey;
+        localPayload      = netBox.payload;
         netBox.jobPending = false;
         netBox.inFlight   = true;
         hasJob            = true;
@@ -961,22 +890,58 @@ void telemetryNetworkTask(void* pvParameters) {
       xSemaphoreGive(netBox.mutex);
     }
 
-    if (hasJob) {
-      if (mqttClient.publish(mqttTelemetryTopic, localPayload.c_str())) {
-        waitingForResponse = true;
-        responseWaitStartedMs = millis();
-        responseTimeoutReported = false;
-      } else {
-        Serial.println("[MQTT] Gagal mengirim telemetri (ukuran paket atau koneksi).");
-        setMQTTResult(false, "", -1);
+    if (!hasJob) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+
+    bool   ok       = false;
+    int    httpCode = -1;
+    String respBody;
+
+    HTTPClient http;
+    http.setTimeout(5000);
+    http.setConnectTimeout(5000);
+
+    bool begun = false;
+    if (localUrl.startsWith("https://")) {
+      WiFiClientSecure secureClient;
+      secureClient.setInsecure();
+      secureClient.setTimeout(5);
+      begun = http.begin(secureClient, localUrl);
+      if (begun) {
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-Device-Key", localApiKey);
+        httpCode = http.POST(localPayload);
+        if (httpCode >= 200 && httpCode < 300) {
+          respBody = http.getString();
+          ok       = true;
+        }
+        http.end();
+      }
+    } else {
+      WiFiClient plainClient;
+      plainClient.setTimeout(5);
+      begun = http.begin(plainClient, localUrl);
+      if (begun) {
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-Device-Key", localApiKey);
+        httpCode = http.POST(localPayload);
+        if (httpCode >= 200 && httpCode < 300) {
+          respBody = http.getString();
+          ok       = true;
+        }
+        http.end();
       }
     }
 
-    if (waitingForResponse && !responseTimeoutReported &&
-        millis() - responseWaitStartedMs >= 15000UL) {
-      responseTimeoutReported = true;
-      Serial.println("[MQTT] Timeout menunggu balasan backend.");
-      setMQTTResult(false, "", -1);
+    if (xSemaphoreTake(netBox.mutex, portMAX_DELAY) == pdTRUE) {
+      netBox.inFlight        = false;
+      netBox.resultConnected = ok;
+      netBox.resultBody      = respBody;
+      netBox.resultCode      = httpCode;
+      netBox.resultReady     = true;
+      xSemaphoreGive(netBox.mutex);
     }
 
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -1023,7 +988,7 @@ void applyPendingNetworkResult() {
     }
   } else {
     state.backendConnected = false;
-    Serial.printf("[MQTT] Gagal kirim telemetri (kode %d)\n", resultCode);
+    Serial.printf("[HTTP] Gagal kirim telemetri (kode %d)\n", resultCode);
   }
 }
 

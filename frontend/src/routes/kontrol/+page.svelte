@@ -153,10 +153,10 @@
         </div>
 
         {#if ventMode === 'manual'}
-          <label class="mt-3.5 block text-sm font-medium" for="vent-nilai">Bukaan Servo SG90: <strong class="text-ember2">{ventNilai}°</strong> (0° tutup, {ventMaks}° buka penuh)</label>
+          <label class="mt-3.5 block text-sm font-medium" for="vent-nilai">Bukaan Servo MG90S: <strong class="text-ember2">{ventNilai}°</strong> (0° tutup, {ventMaks}° buka penuh)</label>
           <input id="vent-nilai" type="range" min="0" max={ventMaks} bind:value={ventNilai} class="mt-1 w-full" />
         {:else}
-          <p class="mt-3 text-sm text-mute">Servo SG90 (GPIO 23) diatur otomatis dalam 4 mode bertahap: Tutup (0°), Oksigen Minimal (15°), Sirkulasi / Lockdown (40°), dan Buang Panas (90°).</p>
+          <p class="mt-3 text-sm text-mute">Servo MG90S (GPIO 23) diatur otomatis dalam 4 mode bertahap: Tutup (0°), Oksigen Minimal (15°), Sirkulasi / Lockdown (40°), dan Buang Panas (90°).</p>
         {/if}
 
         <button type="button" onclick={terapkanVentilasi} disabled={terkunci || sibuk.ventilation}

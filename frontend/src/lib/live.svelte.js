@@ -274,7 +274,7 @@ const SIMULASI_PESAN = {
   low_temperature: { judul: 'Simulasi: Suhu Rendah (< 36,5°C)', isi: 'Suhu ruang inkubator turun ke 35,9°C. Periksa bohlam pemanas 60W.', tone: 'warn', href: '/peringatan' },
   humidity_warning: { judul: 'Simulasi: Kelembapan Di Luar Batas', isi: 'Kelembapan 41% di bawah batas aman Fase Setter (45%–70%).', tone: 'warn', href: '/peringatan' },
   sensor_error: { judul: 'Simulasi: Sensor SHT30/SHT31 Gagal', isi: 'Sensor suhu & kelembapan (0x44) gagal dibaca 3 kali berturut-turut.', tone: 'warn', href: '/peringatan' },
-  hardware_fault: { judul: 'Simulasi: Komponen Hardware Terputus', isi: 'Komponen tidak merespons: RTC DS3231 (0x68), Servo SG90 PWM (GPIO 23).', tone: 'bad', href: '/peringatan' },
+  hardware_fault: { judul: 'Simulasi: Komponen Hardware Terputus', isi: 'Komponen tidak merespons: RTC DS3231 (0x68), Servo MG90S PWM (GPIO 23).', tone: 'bad', href: '/peringatan' },
   motor_fault: { judul: 'Simulasi: Motor Pembalik Gangguan', isi: 'Motor pembalik aktif namun sensor posisi tidak mendeteksi gerakan.', tone: 'bad', href: '/peringatan' },
   command_failed: { judul: 'Simulasi: Perintah Kontrol Gagal', isi: 'Perintah kontrol tidak dikonfirmasi ESP32 lewat batas waktu 60 detik.', tone: 'bad', href: '/peringatan' },
   communication: { judul: 'Simulasi: ESP32 Offline (> 45 Detik)', isi: 'Perangkat ESP32 tidak mengirim telemetri ke server lebih dari 45 detik.', tone: 'bad', href: '/peringatan' }

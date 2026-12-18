@@ -5,6 +5,7 @@
 #include <esp_arduino_version.h>
 #include <soc/gpio_struct.h>
 #include <math.h>
+#include <esp_timer.h>
 
 const uint8_t SV_PHASE_IDLE   = 0;
 
@@ -47,13 +48,19 @@ const uint8_t STEPPER_SEQ_HALF[8][4] = {
 bool          stepperHwReady       = false;
 uint8_t       stepperSeqIdx        = 0;
 int8_t        stepperTurnDir       = 1;     // Bergantian +1 (CW) dan -1 (CCW) tiap siklus putar
-unsigned long stepperLastStepUs    = 0;
+static esp_timer_handle_t stepperTimer = NULL;
+static portMUX_TYPE       stepperMux   = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool      stepperTimerOn = false;
 
 void releaseStepperCoils() {
+  portENTER_CRITICAL(&stepperMux);
+  stepperTimerOn = false;
   digitalWrite(PIN_STEPPER_IN1, LOW);
   digitalWrite(PIN_STEPPER_IN2, LOW);
   digitalWrite(PIN_STEPPER_IN3, LOW);
   digitalWrite(PIN_STEPPER_IN4, LOW);
+  portEXIT_CRITICAL(&stepperMux);
+  if (stepperTimer != NULL) esp_timer_stop(stepperTimer);
 }
 
 void initStepperHardware() {
@@ -67,13 +74,43 @@ void initStepperHardware() {
                 PIN_STEPPER_IN1, PIN_STEPPER_IN2, PIN_STEPPER_IN3, PIN_STEPPER_IN4);
 }
 
-static void stepStepperOnce(int8_t dir) {
-  if (!stepperHwReady) initStepperHardware();
+// Dipanggil task esp_timer: laju langkah tetap stabil walau loop() tertahan render OLED/I2C.
+static void stepStepperOnce(void* arg) {
+  (void)arg;
+  portENTER_CRITICAL(&stepperMux);
+  if (!stepperTimerOn) {
+    portEXIT_CRITICAL(&stepperMux);
+    return;
+  }
+  int8_t dir = stepperTurnDir;
   stepperSeqIdx = (uint8_t)((stepperSeqIdx + (dir >= 0 ? 1 : 7)) % 8);
   digitalWrite(PIN_STEPPER_IN1, STEPPER_SEQ_HALF[stepperSeqIdx][0]);
   digitalWrite(PIN_STEPPER_IN2, STEPPER_SEQ_HALF[stepperSeqIdx][1]);
   digitalWrite(PIN_STEPPER_IN3, STEPPER_SEQ_HALF[stepperSeqIdx][2]);
   digitalWrite(PIN_STEPPER_IN4, STEPPER_SEQ_HALF[stepperSeqIdx][3]);
+  portEXIT_CRITICAL(&stepperMux);
+}
+
+static void startStepperTimer() {
+  if (stepperTimer == NULL) {
+    esp_timer_create_args_t args = {};
+    args.callback = &stepStepperOnce;
+    args.name     = "stepper";
+    if (esp_timer_create(&args, &stepperTimer) != ESP_OK) {
+      Serial.println("[STEPPER-28BYJ48] Gagal membuat timer langkah.");
+      return;
+    }
+  }
+  esp_timer_stop(stepperTimer);
+  unsigned long stepDelayUs = stepperTestActive
+    ? STEPPER_HALF_STEP_MIN_US
+    : (unsigned long)map(
+        constrain(state.motorSpeedPercent, MOTOR_SPEED_MIN, MOTOR_SPEED_MAX),
+        MOTOR_SPEED_MIN, MOTOR_SPEED_MAX,
+        (long)STEPPER_HALF_STEP_MAX_US, (long)STEPPER_HALF_STEP_MIN_US
+      );
+  stepperTimerOn = true;
+  esp_timer_start_periodic(stepperTimer, stepDelayUs);
 }
 
 bool initServoHardware() {
@@ -184,13 +221,14 @@ void startTurningCycle() {
   state.turningStatus    = "turning";
   state.motorTurnStartMs = millis();
   stepperTurnDir         = (stepperTurnDir >= 0) ? -1 : 1; // Bergantian CW <-> CCW tiap siklus
-  stepperLastStepUs      = micros();
+  startStepperTimer();
   Serial.printf("[TURNING] Stepper 28BYJ-48 aktif (%s) selama %d detik (speed %d%%)\n",
                 (stepperTurnDir > 0) ? "CW" : "CCW",
                 state.motorDurationSeconds, state.motorSpeedPercent);
 }
 
 void stopTurningCycle(bool completedNormally) {
+  stepperTestActive  = false;
   state.motorRunning = false;
   turnCycleHolding   = false;
   releaseStepperCoils(); // Matikan seluruh koil ULN2003 agar motor tidak panas saat siaga
@@ -283,19 +321,7 @@ void updateServoMotions() {
     }
   }
 
-  // 2. Gerakan Non-Blocking Stepper 28BYJ-48 Saat Pembalikan Telur ("Balik sekarang" / Jadwal)
-  if (state.motorRunning) {
-    unsigned long stepDelayUs = (unsigned long)map(
-      constrain(state.motorSpeedPercent, MOTOR_SPEED_MIN, MOTOR_SPEED_MAX),
-      MOTOR_SPEED_MIN, MOTOR_SPEED_MAX,
-      (long)STEPPER_HALF_STEP_MAX_US, (long)STEPPER_HALF_STEP_MIN_US
-    );
-    unsigned long nowUs = micros();
-    if ((unsigned long)(nowUs - stepperLastStepUs) >= stepDelayUs) {
-      stepperLastStepUs = nowUs;
-      stepStepperOnce(stepperTurnDir);
-    }
-  }
+  // 2. Langkah Stepper 28BYJ-48 dijalankan esp_timer (startStepperTimer), bukan dari loop().
 }
 
 // --- ENGINE BUZZER LAGU ROCK NON-BLOCKING + FITUR MUTE ---
